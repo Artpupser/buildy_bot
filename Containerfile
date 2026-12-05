@@ -1,6 +1,6 @@
 FROM docker.io/library/node:24-bookworm-slim AS build
 WORKDIR /app
-COPY package.json pnpm-lock.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN npm install --global pnpm@12.21.0 && pnpm install --frozen-lockfile
 COPY tsconfig.json ./
 COPY src ./src
@@ -12,6 +12,7 @@ ENV NODE_ENV=production BUILDER_DATA_DIR=/app/data
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
+COPY editor ./editor
 RUN install -d -o node -g node /app/data
 USER node
 CMD ["node", "dist/index.js"]

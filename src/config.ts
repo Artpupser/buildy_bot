@@ -6,75 +6,75 @@ export const fileLimit = 8 * 1024 * 1024;
 const key = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/).refine(
   (value) => !['constructor', 'prototype', '__proto__'].includes(value),
   'Reserved key',
-);
+).describe('Стабильный ключ из 1–64 латинских букв, цифр, дефисов или подчёркиваний. Первый символ — буква или цифра.');
 const name = z.string().trim().min(1).max(100);
 const permissions = z.union([
   z.string().regex(/^\d{1,20}$/).refine((value) => BigInt(value) <= (1n << 64n) - 1n),
   z.array(z.enum(Object.keys(PermissionFlagsBits) as [keyof typeof PermissionFlagsBits])).max(100),
-]);
-const image = z.string().regex(/^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/);
+]).describe('Список имён разрешений Discord или десятичная 64-битная маска строкой. Пустой список означает отсутствие прав.');
+const image = z.string().regex(/^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/).describe('Изображение PNG, JPEG, GIF или WebP в формате data:image/...;base64,...');
 const policy = z.strictObject({
-  template: key.optional(),
-  allow: permissions.optional(),
-  deny: permissions.optional(),
+  template: key.optional().describe('Ключ виртуальной роли. Явные allow и deny по отдельности переопределяют значения шаблона.'),
+  allow: permissions.optional().describe('Разрешения для роли в этом канале. Без явного значения берутся allow или permissions из шаблона.'),
+  deny: permissions.optional().describe('Запреты для роли в этом канале. Одинаковое разрешение нельзя одновременно указать в allow и deny.'),
 });
 const role = z.strictObject({
-  name,
-  template: key.optional(),
-  permissions: permissions.optional(),
-  position: z.number().int().min(1).max(250).optional(),
-  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
-  hoist: z.boolean().optional(),
-  mentionable: z.boolean().optional(),
+  name: name.describe('Название роли в Discord. При первой загрузке используется для поиска существующей роли.'),
+  template: key.optional().describe('Ключ виртуальной роли. Даёт базовые права для этой роли.'),
+  permissions: permissions.optional().describe('Права роли. Явное значение заменяет права шаблона. При пропуске используются permissions или allow шаблона.'),
+  position: z.number().int().min(1).max(250).optional().describe('Позиция в иерархии Discord. Роль бота должна находиться выше настраиваемых ролей.'),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional().describe('Цвет роли в формате #RRGGBB. Заключите значение в кавычки YAML.'),
+  hoist: z.boolean().optional().describe('Показывать участников с ролью отдельной группой в списке участников.'),
+  mentionable: z.boolean().optional().describe('Разрешать обычным участникам упоминать эту роль.'),
 });
 export const channelTypes = { text: 0, voice: 2, category: 4, announcement: 5, stage: 13, forum: 15, media: 16 } as const;
 export type ChannelKind = keyof typeof channelTypes;
 export const channelTags = ['rules', 'moderation', 'roles', 'hello'] as const;
 type ChannelTag = typeof channelTags[number];
-const channelRef = z.union([key, z.enum(channelTags.map((tag) => '@' + tag as `@${ChannelTag}`))]);
+const channelRef = z.union([key, z.enum(channelTags.map((tag) => '@' + tag as `@${ChannelTag}`))]).describe('Ключ из channels или ссылка по тегу @rules, @moderation, @roles или @hello. Значения с @ заключаются в кавычки YAML.');
 const staticPost = z.strictObject({
-  webhook: key,
+  webhook: key.describe('Ключ входящего вебхука из webhooks. Он должен указывать на этот же канал.'),
   content: z.union([
-    z.strictObject({ text: z.string().min(1).max(200_000) }),
-    z.strictObject({ markdown: z.string().regex(/^[^/\\\u0000-\u001f]{1,124}\.md$/i) }),
-  ]),
+    z.strictObject({ text: z.string().min(1).max(200_000).describe('Текст публикации. Поддерживается Markdown Discord, до 200 000 символов.') }),
+    z.strictObject({ markdown: z.string().regex(/^[^/\\\u0000-\u001f]{1,124}\.md$/i).describe('Точное имя вложенного файла .md. Прикрепите его при вызове /builder apply.') }),
+  ]).describe('Источник публикации. Укажите ровно один вариант, text или markdown.'),
 });
 const channel = z.strictObject({
-  name,
-  type: z.enum(['text', 'voice', 'category', 'announcement', 'stage', 'forum', 'media']),
-  parent: key.optional(),
-  position: z.number().int().min(0).max(500).optional(),
-  topic: z.string().max(4096).nullable().optional(),
-  nsfw: z.boolean().optional(),
-  slowmode: z.number().int().min(0).max(21600).optional(),
-  bitrate: z.number().int().min(8000).max(384000).optional(),
-  'user-limit': z.number().int().min(0).max(99).optional(),
-  'on-change': z.enum(['recreate', 'reconfig']).optional(),
-  tag: z.enum(channelTags).optional(),
-  overwrites: z.record(z.union([key, z.literal('@everyone')]), policy).optional(),
-  static: z.record(key, staticPost).optional(),
+  name: name.describe('Имя канала или категории в Discord. При первой загрузке помогает найти существующий объект.'),
+  type: z.enum(['text', 'voice', 'category', 'announcement', 'stage', 'forum', 'media']).describe('Тип канала. announcement, stage, forum и media могут требовать возможности сообщества и доступность функции на сервере.'),
+  parent: key.optional().describe('Ключ родительской категории из channels. Пропуск размещает канал вне категории. Для самих категорий поле недоступно.'),
+  position: z.number().int().min(0).max(500).optional().describe('Позиция в списке каналов Discord.'),
+  topic: z.string().max(4096).nullable().optional().describe('Тема канала. Для text и announcement до 1024 символов, для forum и media до 4096. null очищает тему.'),
+  nsfw: z.boolean().optional().describe('Отмечать канал как предназначенный для совершеннолетних.'),
+  slowmode: z.number().int().min(0).max(21600).optional().describe('Задержка между сообщениями в секундах. 0 отключает медленный режим. Поле доступно для text, voice, stage, forum и media.'),
+  bitrate: z.number().int().min(8000).max(384000).optional().describe('Битрейт voice или stage в битах за секунду. Discord ограничивает максимальное значение по возможностям сервера.'),
+  'user-limit': z.number().int().min(0).max(99).optional().describe('Максимум участников в voice или stage. 0 снимает ограничение.'),
+  'on-change': z.enum(['recreate', 'reconfig']).optional().describe('reconfig обновляет канал на месте и сохраняет историю. recreate заменяет канал при изменении и удаляет старую историю только с recreate:true. Категории поддерживают reconfig.'),
+  tag: z.enum(channelTags).optional().describe('Уникальный на сервере тег канала. По тегу можно сослаться на канал через строку вроде @rules.'),
+  overwrites: z.record(z.union([key, z.literal('@everyone')]), policy).optional().describe('Права канала по ключам из roles или по ключу @everyone. При указании словаря он задаёт весь набор прав для объявленных ролей.'),
+  static: z.record(key, staticPost).optional().describe('Публикации по стабильным ключам для text или announcement. Бот синхронизирует посты через вебхуки и закрывает обычную отправку сообщений. Пустой словарь удаляет отслеживаемые посты.'),
 });
 
 const guild = z.strictObject({
-  name: z.string().trim().min(2).max(100).optional(),
-  description: z.string().max(120).nullable().optional(),
-  icon: image.nullable().optional(),
-  banner: image.nullable().optional(),
-  splash: image.nullable().optional(),
-  discovery_splash: image.nullable().optional(),
-  verification_level: z.number().int().min(0).max(4).optional(),
-  default_message_notifications: z.union([z.literal(0), z.literal(1)]).optional(),
-  explicit_content_filter: z.number().int().min(0).max(2).optional(),
-  afk_timeout: z.literal([60, 300, 900, 1800, 3600]).optional(),
-  system_channel_flags: z.number().int().min(0).max(63).optional(),
-  premium_progress_bar_enabled: z.boolean().optional(),
-  preferred_locale: z.string().min(2).max(16).optional(),
-  features: z.array(z.enum(['COMMUNITY', 'DISCOVERABLE', 'INVITES_DISABLED', 'RAID_ALERTS_DISABLED'])).optional(),
-  afk_channel_id: channelRef.nullable().optional(),
-  system_channel_id: channelRef.nullable().optional(),
-  rules_channel_id: channelRef.nullable().optional(),
-  public_updates_channel_id: channelRef.nullable().optional(),
-  safety_alerts_channel_id: channelRef.nullable().optional(),
+  name: z.string().trim().min(2).max(100).optional().describe('Название сервера, отображаемое в Discord.'),
+  description: z.string().max(120).nullable().optional().describe('Описание профиля сервера. null очищает описание.'),
+  icon: image.nullable().optional().describe('Значок профиля сервера. null удаляет изображение.'),
+  banner: image.nullable().optional().describe('Баннер сервера. Поддержка зависит от возможностей сервера. null удаляет баннер.'),
+  splash: image.nullable().optional().describe('Фон приглашения на сервер. Поддержка зависит от возможностей сервера. null удаляет фон.'),
+  discovery_splash: image.nullable().optional().describe('Фоновое изображение для Discovery. Поддержка зависит от возможностей сервера. null удаляет изображение.'),
+  verification_level: z.number().int().min(0).max(4).optional().describe('Проверка участников. 0 — нет, 1 — подтверждённая почта, 2 — аккаунту больше 5 минут, 3 — на сервере больше 10 минут, 4 — подтверждённый телефон.'),
+  default_message_notifications: z.union([z.literal(0), z.literal(1)]).optional().describe('Уведомления по умолчанию. 0 — все сообщения, 1 — только упоминания.'),
+  explicit_content_filter: z.number().int().min(0).max(2).optional().describe('Фильтр откровенного контента. 0 — выключен, 1 — для участников без ролей, 2 — для всех участников.'),
+  afk_timeout: z.literal([60, 300, 900, 1800, 3600]).optional().describe('Сколько секунд бездействия ждать перед переносом в AFK-канал.'),
+  system_channel_flags: z.number().int().min(0).max(63).optional().describe('Битовая маска подавления системных сообщений и кнопок. 1 — приветствия, 2 — бусты, 4 — подсказки, 8 — ответы на приветствия, 16 — покупки Server Shop, 32 — ответы на уведомления о покупках.'),
+  premium_progress_bar_enabled: z.boolean().optional().describe('Показывать участникам индикатор прогресса бустов.'),
+  preferred_locale: z.string().min(2).max(16).optional().describe('Язык сервера, например ru или en-US. Discord проверяет допустимые локали.'),
+  features: z.array(z.enum(['COMMUNITY', 'DISCOVERABLE', 'INVITES_DISABLED', 'RAID_ALERTS_DISABLED'])).optional().describe('Управляемые функции сервера. COMMUNITY включает сообщество, DISCOVERABLE публикует сервер в Discovery при соблюдении условий, INVITES_DISABLED приостанавливает приглашения, RAID_ALERTS_DISABLED выключает уведомления о рейдах. Указанный список заменяет набор этих флагов.'),
+  afk_channel_id: channelRef.nullable().optional().describe('Ссылка на voice-канал для неактивных участников. null отключает AFK-канал.'),
+  system_channel_id: channelRef.nullable().optional().describe('Ссылка на text-канал для системных сообщений. null отключает канал.'),
+  rules_channel_id: channelRef.nullable().optional().describe('Ссылка на text-канал правил сообщества. null убирает привязку, если Discord допускает это для сервера.'),
+  public_updates_channel_id: channelRef.nullable().optional().describe('Ссылка на text-канал обновлений Discord для модераторов. null убирает привязку, если сервер допускает это.'),
+  safety_alerts_channel_id: channelRef.nullable().optional().describe('Ссылка на text-канал предупреждений безопасности. null отключает привязку, если сервер допускает это.'),
 });
 export const guildChannelFields = [
   'afk_channel_id', 'system_channel_id', 'rules_channel_id', 'public_updates_channel_id', 'safety_alerts_channel_id',
@@ -83,97 +83,112 @@ export const guildImageFields = ['icon', 'banner', 'splash', 'discovery_splash']
 export const mutableFeatures = ['COMMUNITY', 'DISCOVERABLE', 'INVITES_DISABLED', 'RAID_ALERTS_DISABLED'] as const;
 
 const onboardingOption = z.strictObject({
-  title: z.string().min(1).max(100),
-  description: z.string().max(100).nullable().optional(),
-  channels: z.array(channelRef).optional(),
-  roles: z.array(key).optional(),
-  emoji: z.string().max(100).nullable().optional(),
+  title: z.string().min(1).max(100).describe('Название варианта ответа.'),
+  description: z.string().max(100).nullable().optional().describe('Краткое пояснение варианта ответа. null очищает текст.'),
+  channels: z.array(channelRef).optional().describe('Каналы, на которые Discord подпишет участника после выбора ответа.'),
+  roles: z.array(key).optional().describe('Ключи ролей из roles, назначаемых участнику при выборе ответа.'),
+  emoji: z.string().max(100).nullable().optional().describe('Эмодзи варианта. Укажите Unicode или ссылку в формате @emoji:ключ. null убирает эмодзи.'),
 });
 const onboarding = z.strictObject({
-  enabled: z.boolean(),
-  mode: z.literal([0, 1]),
-  'default-channels': z.array(channelRef),
+  enabled: z.boolean().describe('Показывать онбординг новым участникам. Discord проверяет наличие доступных участникам каналов при включении.'),
+  mode: z.literal([0, 1]).describe('Правила проверки онбординга. 0 учитывает только каналы по умолчанию, 1 также учитывает каналы из вопросов.'),
+  'default-channels': z.array(channelRef).describe('Каналы, которые Discord автоматически добавит участнику. При включении Discord требует минимум 7 доступных каналов и возможность писать в 5 из них, с учётом mode.'),
   prompts: z.array(z.strictObject({
-    title: z.string().min(1).max(100),
-    type: z.literal([0, 1]),
-    'single-select': z.boolean(),
-    required: z.boolean(),
-    'in-onboarding': z.boolean(),
-    options: z.array(onboardingOption).min(1),
-  })),
+    title: z.string().min(1).max(100).describe('Текст вопроса, который увидит участник.'),
+    type: z.literal([0, 1]).describe('Вид вопроса. 0 — список вариантов, 1 — выпадающий список.'),
+    'single-select': z.boolean().describe('Ограничивать выбор одним вариантом.'),
+    required: z.boolean().describe('Требовать ответа, чтобы пройти онбординг.'),
+    'in-onboarding': z.boolean().describe('Показывать вопрос при входе. При false вопрос доступен через Каналы и роли.'),
+    options: z.array(onboardingOption).min(1).describe('Варианты ответа и связанные каналы или роли.'),
+  })).describe('Вопросы для новых участников и для раздела Каналы и роли.'),
 });
 const welcome = z.strictObject({
-  enabled: z.boolean(),
-  description: z.string().max(140).nullable(),
+  enabled: z.boolean().describe('Показывать экран приветствия при входе на сервер.'),
+  description: z.string().max(140).nullable().describe('Вводный текст экрана приветствия. null очищает текст.'),
   channels: z.array(z.strictObject({
-    channel: channelRef,
-    description: z.string().min(1).max(100),
-    emoji: z.string().max(100).nullable().optional(),
-  })).max(5),
+    channel: channelRef.describe('Канал, на который ведёт ссылка с экрана приветствия.'),
+    description: z.string().min(1).max(100).describe('Подпись ссылки на экране приветствия.'),
+    emoji: z.string().max(100).nullable().optional().describe('Эмодзи ссылки. Укажите Unicode или @emoji:ключ. null убирает эмодзи.'),
+  })).max(5).describe('До пяти рекомендуемых каналов с подписями и эмодзи.'),
 });
 const automod = z.strictObject({
-  name,
-  trigger_type: z.literal([1, 3, 4, 5, 6]),
+  name: name.describe('Имя правила в интерфейсе AutoMod.'),
+  trigger_type: z.literal([1, 3, 4, 5, 6]).describe('Неизменяемый тип триггера. 1 — ключевые слова, 3 — спам, 4 — словари Discord, 5 — массовые упоминания, 6 — ключевые слова в профиле.'),
   trigger_metadata: z.strictObject({
-    keyword_filter: z.array(z.string()).optional(),
-    regex_patterns: z.array(z.string()).optional(),
-    presets: z.array(z.literal([1, 2, 3])).optional(),
-    allow_list: z.array(z.string()).optional(),
-    mention_total_limit: z.number().int().min(1).max(50).optional(),
-    mention_raid_protection_enabled: z.boolean().optional(),
-  }).optional(),
-  enabled: z.boolean().optional(),
+    keyword_filter: z.array(z.string()).optional().describe('Слова и фразы, которые запускают правило для ключевых слов или профиля. Discord поддерживает шаблоны с *.'),
+    regex_patterns: z.array(z.string()).optional().describe('Регулярные выражения Rust для поиска в сообщениях или профиле.'),
+    presets: z.array(z.literal([1, 2, 3])).optional().describe('Словари Discord. 1 — ненормативная лексика, 2 — сексуальный контент, 3 — оскорбления.'),
+    allow_list: z.array(z.string()).optional().describe('Слова и фразы, которые нужно пропускать при работе триггера.'),
+    mention_total_limit: z.number().int().min(1).max(50).optional().describe('Допустимое число уникальных упоминаний пользователей и ролей в одном сообщении.'),
+    mention_raid_protection_enabled: z.boolean().optional().describe('Автоматически выявлять рейды с массовыми упоминаниями.'),
+  }).optional().describe('Параметры, зависящие от выбранного trigger_type.'),
+  enabled: z.boolean().optional().describe('Включает действие правила AutoMod.'),
   actions: z.array(z.discriminatedUnion('type', [
-    z.strictObject({ type: z.literal(1), custom_message: z.string().max(150).optional() }),
-    z.strictObject({ type: z.literal(2), channel: channelRef }),
-    z.strictObject({ type: z.literal(3), duration_seconds: z.number().int().min(1).max(2419200) }),
-    z.strictObject({ type: z.literal(4) }),
-  ])).min(1).max(3),
-  'exempt-channels': z.array(channelRef).max(50).optional(),
-  'exempt-roles': z.array(key).max(20).optional(),
+    z.strictObject({
+      type: z.literal(1).describe('Блокировать сообщение.'),
+      custom_message: z.string().max(150).optional().describe('Объяснение блокировки, которое увидит автор сообщения.'),
+    }),
+    z.strictObject({
+      type: z.literal(2).describe('Отправлять уведомление модераторам.'),
+      channel: channelRef.describe('Текстовый канал для уведомлений AutoMod.'),
+    }),
+    z.strictObject({
+      type: z.literal(3).describe('Временно ограничивать общение участника.'),
+      duration_seconds: z.number().int().min(1).max(2419200).describe('Длительность тайм-аута в секундах, максимум 28 дней.'),
+    }),
+    z.strictObject({ type: z.literal(4).describe('Блокировать взаимодействия участника при срабатывании правила профиля.') }),
+  ])).min(1).max(3).describe('От одного до трёх действий, выполняемых при срабатывании правила.'),
+  'exempt-channels': z.array(channelRef).max(50).optional().describe('Каналы, которые правило AutoMod пропускает.'),
+  'exempt-roles': z.array(key).max(20).optional().describe('Ключи ролей, к которым правило AutoMod не применяется.'),
 });
 const emoji = z.strictObject({
-  name: z.string().regex(/^[a-zA-Z0-9_]{2,32}$/),
-  image: image.optional(),
-  roles: z.array(key).optional(),
+  name: z.string().regex(/^[a-zA-Z0-9_]{2,32}$/).describe('Имя пользовательского эмодзи из латинских букв, цифр или подчёркиваний.'),
+  image: image.optional().describe('Изображение при создании эмодзи. Discord API не заменяет файл у существующего эмодзи.'),
+  roles: z.array(key).optional().describe('Ключи ролей, которым доступен эмодзи. Пустой список снимает ограничение.'),
 });
 const sticker = z.strictObject({
-  name: z.string().min(2).max(30),
-  description: z.string().max(100).nullable().optional(),
-  tags: z.string().min(1).max(200),
-  file: z.string().regex(/^data:(?:image\/(?:png|gif)|application\/json);base64,[A-Za-z0-9+/]+={0,2}$/).optional(),
+  name: z.string().min(2).max(30).describe('Имя стикера в Discord.'),
+  description: z.string().max(100).nullable().optional().describe('Описание стикера для доступности. null очищает описание.'),
+  tags: z.string().min(1).max(200).describe('Слова или эмодзи, по которым Discord предлагает этот стикер.'),
+  file: z.string().regex(/^data:(?:image\/(?:png|gif)|application\/json);base64,[A-Za-z0-9+/]+={0,2}$/).optional().describe('Файл для создания стикера в data URI Base64. PNG, APNG, GIF или Lottie JSON до 512 КиБ. Lottie доступен только отдельным серверам. У существующего стикера файл не меняется.'),
 });
 const sound = z.strictObject({
-  name: z.string().min(2).max(32),
-  volume: z.number().min(0).max(1).optional(),
-  emoji: z.string().max(100).nullable().optional(),
-  file: z.string().regex(/^data:audio\/(?:mpeg|ogg);base64,[A-Za-z0-9+/]+={0,2}$/).optional(),
+  name: z.string().min(2).max(32).describe('Имя звука в звуковой панели Discord.'),
+  volume: z.number().min(0).max(1).optional().describe('Громкость по шкале от 0 до 1.'),
+  emoji: z.string().max(100).nullable().optional().describe('Эмодзи звука. Укажите Unicode или ссылку @emoji:ключ. null убирает эмодзи.'),
+  file: z.string().regex(/^data:audio\/(?:mpeg|ogg);base64,[A-Za-z0-9+/]+={0,2}$/).optional().describe('MP3 или Ogg в data URI Base64 для создания звука. Лимиты Discord — 512 КиБ и 5,2 секунды. У существующего звука файл не меняется.'),
 });
 export const configSchema = z.strictObject({
-  version: z.literal(1),
-  guild: guild.optional(),
+  version: z.literal(1).describe('Версия формата конфигурации. Поддерживается 1.'),
+  guild: guild.optional().describe('Профиль, системные каналы, уведомления, безопасность и функции сервера. Указанные поля применяются к серверу.'),
   'virtual-roles': z.record(key, z.strictObject({
-    permissions: permissions.optional(),
-    allow: permissions.optional(),
-    deny: permissions.optional(),
-  })).optional(),
-  everyone: role.omit({ name: true, position: true, color: true, hoist: true, mentionable: true }).optional(),
-  roles: z.record(key, role).optional(),
-  channels: z.record(key, channel).optional(),
-  webhooks: z.record(key, z.strictObject({ name: z.string().trim().min(1).max(80), channel: channelRef })).optional(),
-  'auto-role': key.nullable().optional(),
-  'welcome-screen': welcome.optional(),
-  onboarding: onboarding.optional(),
-  widget: z.strictObject({ enabled: z.boolean(), channel: channelRef.nullable() }).optional(),
+    permissions: permissions.optional().describe('Базовые права для ролей, которые используют этот шаблон.'),
+    allow: permissions.optional().describe('Разрешения при применении шаблона к каналу. Также служат запасным значением для permissions роли.'),
+    deny: permissions.optional().describe('Запреты при применении шаблона к каналу.'),
+  })).optional().describe('Переиспользуемые шаблоны прав по ключам. Сами по себе роли в Discord не создают.'),
+  everyone: role.omit({ name: true, position: true, color: true, hoist: true, mentionable: true }).optional().describe('Настройка разрешений встроенной роли @everyone через перечисление прав или виртуальную роль.'),
+  roles: z.record(key, role).optional().describe('Настраиваемые роли по стабильным ключам. Эти ключи используются в ссылках внутри YAML.'),
+  channels: z.record(key, channel).optional().describe('Каналы и категории по стабильным ключам. Сохраняйте ключ при переименовании ранее настроенного канала.'),
+  webhooks: z.record(key, z.strictObject({
+    name: z.string().trim().min(1).max(80).describe('Отображаемое имя создаваемого вебхука в Discord.'),
+    channel: channelRef.describe('Канал назначения вебхука. Поддерживаются text, announcement, forum и media.'),
+  })).optional().describe('Входящие вебхуки бота по стабильным ключам. Токены в конфиг не входят.'),
+  'auto-role': key.nullable().optional().describe('Ключ роли из roles для новых участников. Требует Server Members Intent в Discord и DISCORD_MEMBER_INTENT=true у бота. null отключает автоназначение.'),
+  'welcome-screen': welcome.optional().describe('Приветствие и список ссылок, показываемые при входе на сервер.'),
+  onboarding: onboarding.optional().describe('Настройки адаптации, список каналов по умолчанию и вопросы для новых участников.'),
+  widget: z.strictObject({
+    enabled: z.boolean().describe('Включать публичный виджет сервера Discord.'),
+    channel: channelRef.nullable().describe('Канал назначения приглашения из виджета. null оставляет виджет без выбранного канала.'),
+  }).optional().describe('Публичный виджет сервера и его приглашение.'),
   incidents: z.strictObject({
-    invites_disabled_until: z.iso.datetime({ offset: true }).nullable().optional(),
-    dms_disabled_until: z.iso.datetime({ offset: true }).nullable().optional(),
-  }).optional(),
-  automod: z.record(key, automod).optional(),
-  emojis: z.record(key, emoji).optional(),
-  stickers: z.record(key, sticker).optional(),
-  soundboard: z.record(key, sound).optional(),
-});
+    invites_disabled_until: z.iso.datetime({ offset: true }).nullable().optional().describe('Приостановить приглашения до указанного времени ISO 8601. null отменяет блокировку. Discord допускает до 24 часов.'),
+    dms_disabled_until: z.iso.datetime({ offset: true }).nullable().optional().describe('Приостановить личные сообщения через сервер до времени ISO 8601. null отменяет блокировку. Discord допускает до 24 часов.'),
+  }).optional().describe('Временные меры реагирования на инциденты. Истёкшие меры при восстановлении пропускаются.'),
+  automod: z.record(key, automod).optional().describe('Правила автоматической модерации по стабильным ключам.'),
+  emojis: z.record(key, emoji).optional().describe('Эмодзи сервера по стабильным ключам. Ключ можно использовать в ссылках вида @emoji:ключ.'),
+  stickers: z.record(key, sticker).optional().describe('Стикеры сервера по стабильным ключам.'),
+  soundboard: z.record(key, sound).optional().describe('Элементы звуковой панели по стабильным ключам.'),
+}).describe('Формат YAML для /builder apply. Обязательное поле — version. Пропущенные разделы сохраняют текущие настройки. Суммарный лимит конфигурации и Markdown-вложений — 8 МБ.');
 export type Config = z.infer<typeof configSchema>;
 export type ChannelConfig = z.infer<typeof channel>;
 export type Policy = z.infer<typeof policy>;
@@ -216,7 +231,7 @@ export function serializeConfig(config: Config): Buffer {
   return data;
 }
 
-export function materializeConfig(config: Config, markdown: ReadonlyMap<string, string>, memberIntent: boolean): Config {
+export function materializeConfig(config: Config, markdown: ReadonlyMap<string, string> | undefined, memberIntent: boolean | undefined): Config {
   const roleRef = (ref: string) => {
     if (!Object.hasOwn(config.roles ?? {}, ref)) throw new Error(`Не объявлена роль «${ref}».`);
   };
@@ -257,7 +272,7 @@ export function materializeConfig(config: Config, markdown: ReadonlyMap<string, 
       if (!webhook || declaredChannel(webhook.channel) !== id) {
         throw new Error(`Для канала «${id}» нужен вебхук «${post.webhook}» с ссылкой на этот канал.`);
       }
-      if ('markdown' in post.content) {
+      if ('markdown' in post.content && markdown) {
         const value = markdown.get(post.content.markdown);
         if (!value?.trim() || value.length > 200_000) {
           throw new Error(`Прикрепите непустой файл «${post.content.markdown}» длиной до 200 000 символов.`);
@@ -271,7 +286,7 @@ export function materializeConfig(config: Config, markdown: ReadonlyMap<string, 
   for (const entry of Object.values(config.roles ?? {})) templateRef(entry.template);
   if (config['auto-role']) {
     roleRef(config['auto-role']);
-    if (!memberIntent) throw new Error('Для auto-role включите Server Members Intent в Discord и задайте DISCORD_MEMBER_INTENT=true.');
+    if (memberIntent === false) throw new Error('Для auto-role включите Server Members Intent в Discord и задайте DISCORD_MEMBER_INTENT=true.');
   }
   for (const field of guildChannelFields) {
     const ref = config.guild?.[field];

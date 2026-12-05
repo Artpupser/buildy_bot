@@ -1,0 +1,147 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, sans-serif;
+  color: #eef0fb;
+  background: #101218;
+  --panel: #151821;
+  --line: #2b3040;
+  --muted: #a7aec4;
+  --accent: #bdbeff;
+  --mono: 'IBM Plex Mono', 'SFMono-Regular', Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 290px; }
+a { color: inherit; text-decoration: none; }
+button, select { font: inherit; }
+button, select {
+  border: 1px solid var(--line);
+  background: #1d2230;
+  color: inherit;
+  border-radius: 7px;
+  padding: .6rem .85rem;
+  cursor: pointer;
+}
+button:hover, select:hover { border-color: #676b8d; background: #252b3e; }
+button:disabled, select:disabled { opacity: .5; cursor: default; }
+a:focus-visible, button:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.topbar {
+  min-height: 64px;
+  padding: 0 clamp(16px, 4vw, 58px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  background: #141721;
+}
+.brand { display: flex; align-items: center; gap: .75rem; font-weight: 650; }
+.brand-mark {
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  width: 35px;
+  height: 35px;
+  border-radius: 8px;
+  background: #2b2c4c;
+  font: 600 14px var(--mono);
+}
+.reference-bar a { color: var(--accent); font-size: .85rem; }
+.reference-bar a:hover { text-decoration: underline; }
+
+main { max-width: 1740px; margin: auto; padding: 30px clamp(16px, 4vw, 58px); }
+.page-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 22px;
+}
+h1 { margin: 0; font-size: clamp(1.45rem, 3vw, 2rem); letter-spacing: -.035em; }
+.actions, .panel-actions { display: flex; align-items: center; gap: 8px; }
+.primary { color: #15162c; background: var(--accent); border-color: var(--accent); font-weight: 630; }
+.primary:hover { color: #15162c; background: #d3d3ff; border-color: #d3d3ff; }
+
+.workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: max(410px, calc(100dvh - 180px));
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--panel);
+}
+.panel-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  min-height: 55px;
+  border-bottom: 1px solid var(--line);
+  background: #1a1e2a;
+}
+.filename { overflow-wrap: anywhere; color: var(--accent); font: 600 .85rem var(--mono); }
+.panel-actions button, .panel-actions select { padding: .4rem .55rem; font-size: .82rem; }
+.panel-actions select { max-width: 175px; }
+.reference-bar h2 { margin: 0; font-size: .9rem; }
+.source-area { flex: 1; min-height: 0; min-width: 0; display: flex; background: var(--panel); }
+.gutter, textarea { font: 14px/22px var(--mono); }
+.gutter {
+  flex: 0 0 48px;
+  padding-top: 16px;
+  overflow: hidden;
+  text-align: right;
+  padding-right: 10px;
+  color: #828da8;
+  white-space: pre;
+  user-select: none;
+  border-right: 1px solid #252a39;
+}
+textarea {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  caret-color: var(--accent);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 16px 12px;
+  resize: none;
+  tab-size: 2;
+}
+textarea::selection { background: #393d71; }
+.panel-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 12px;
+  padding: 12px;
+  border-top: 1px solid var(--line);
+  font-size: .81rem;
+  color: var(--muted);
+}
+#status { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 110px; overflow-y: auto; }
+#status[data-kind="success"] { color: #a2edc8; }
+#status[data-kind="error"] { color: #ffabb7; }
+.cursor { flex: none; font-family: var(--mono); }
+iframe { flex: 1; min-height: 0; width: 100%; border: 0; background: #14171f; }
+.visually-hidden { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+
+@media (max-width: 900px) {
+  .workspace { grid-template-columns: 1fr; }
+  .panel { height: max(400px, 65dvh); }
+}
+@media (max-width: 420px) {
+  .topbar { padding: 0 12px; }
+  main { padding: 20px 10px; }
+  .panel-bar { padding: 8px; }
+}

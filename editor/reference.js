@@ -1,0 +1,15 @@
+Scalar.createApiReference('#reference', {
+  url: '/openapi.json',
+  theme: 'default',
+  layout: 'modern',
+  forceDarkModeState: 'dark',
+  hideClientButton: true,
+  hideDarkModeToggle: true,
+  defaultOpenAllTags: true,
+  documentDownloadType: 'none',
+  hideModels: false,
+  telemetry: false,
+  withDefaultFonts: false,
+  pageTitle: 'Справочник конфигурации',
+  customCss: '.dark-mode { --scalar-background-1: #14171f; --scalar-background-2: #191d27; --scalar-color-accent: #a9acf9; }',
+});

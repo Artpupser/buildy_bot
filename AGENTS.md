@@ -9,7 +9,8 @@ in its nearest project-level AGENTS.md.
 Follow `.codex/skills/documentation-policy-skill/SKILL.md` for all development tasks
 - Git: sole source of development history
 - Graphify: architecture context and relationships
-- Scalar: API reference via the existing API schema
+- Scalar: API reference generated from the canonical configuration schema in `src/config.ts`.
+- Never duplicate configuration documentation. Define each option description once in the canonical schema and render it through Scalar and the editor. Do not copy descriptions into HTML, Markdown, another schema, or manually maintained OpenAPI files.
 - Never generate release documentation automatically. It requires an explicit request and target version
 - Keep final reports concise and in chat only
 - Do not create documentation directories or snapshots
@@ -37,3 +38,4 @@ Follow `.codex/skills/testing-skill/SKILL.md`
 | Экспорт | Перенос структуры и настроек сервера в YAML | `src/export.ts` |
 | Состояние | Привязка ключей и статического контента к объектам Discord | `src/state.ts` |
 | Discord | Slash-команды и обработка входа участника | `src/index.ts` |
+| Редактор и справочник | HTML, локальная проверка YAML и OpenAPI для Scalar | `src/editor.ts` |

@@ -1,13 +1,25 @@
+x-builder-build: &builder-build
+  context: .
+  dockerfile: Containerfile
+
 services:
   bot:
-    build:
-      context: .
-      dockerfile: Containerfile
+    build: *builder-build
     env_file: .env
     environment:
       BUILDER_DATA_DIR: /app/data
     volumes:
       - builder-data:/app/data
+    init: true
+    restart: unless-stopped
+  editor:
+    profiles: [editor]
+    build: *builder-build
+    command: ["node", "dist/editor.js"]
+    environment:
+      BUILDER_EDITOR_HOST: 0.0.0.0
+    ports:
+      - "127.0.0.1:${BUILDER_EDITOR_PORT:-8080}:8080"
     init: true
     restart: unless-stopped
 volumes:
