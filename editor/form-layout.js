@@ -1,0 +1,88 @@
+export const groups = [
+  ['Сервер', [
+    ['guild', 'Профиль и настройки', 'server'], ['widget', 'Виджет', 'grid'],
+    ['automod', 'Автомодерация', 'shield'], ['incidents', 'Инциденты', 'alert'],
+  ]],
+  ['Каналы и роли', [
+    ['channels', 'Каналы и категории', 'hash'], ['roles', 'Роли', 'users'],
+    ['virtual-roles', 'Виртуальные роли', 'layers'], ['everyone', 'Роль @everyone', 'role'],
+    ['auto-role', 'Автоназначение роли', 'auto'],
+  ]],
+  ['Сообщество', [
+    ['welcome-screen', 'Экран приветствия', 'door'], ['onboarding', 'Онбординг', 'list'],
+    ['webhooks', 'Вебхуки', 'link'],
+  ]],
+  ['Медиа', [
+    ['emojis', 'Эмодзи', 'smile'], ['stickers', 'Стикеры', 'sticker'], ['soundboard', 'Звуковая панель', 'sound'],
+  ]],
+  ['Файл', [['version', 'Версия формата', 'code']]],
+];
+
+export const labels = {
+  name: 'Название', type: 'Тип', description: 'Описание', position: 'Позиция', color: 'Цвет',
+  template: 'Виртуальная роль', permissions: 'Права', allow: 'Разрешить', deny: 'Запретить',
+  hoist: 'Отдельная группа участников', mentionable: 'Можно упоминать', parent: 'Родительская категория',
+  topic: 'Тема', nsfw: 'Канал 18+', slowmode: 'Медленный режим', bitrate: 'Битрейт',
+  'user-limit': 'Лимит участников', 'on-change': 'При изменении', tag: 'Тег',
+  overwrites: 'Права в канале', static: 'Статические посты', webhook: 'Вебхук',
+  content: 'Содержимое', markdown: 'Имя файла Markdown', text: 'Текст',
+  icon: 'Значок', banner: 'Баннер', splash: 'Фон приглашения', discovery_splash: 'Фон Discovery',
+  verification_level: 'Уровень проверки', default_message_notifications: 'Уведомления по умолчанию',
+  explicit_content_filter: 'Фильтр контента', afk_timeout: 'Тайм-аут AFK', system_channel_flags: 'Флаги системных сообщений',
+  premium_progress_bar_enabled: 'Показывать прогресс бустов', preferred_locale: 'Язык',
+  features: 'Функции сервера', afk_channel_id: 'AFK-канал', system_channel_id: 'Системный канал',
+  rules_channel_id: 'Канал правил', public_updates_channel_id: 'Канал обновлений', safety_alerts_channel_id: 'Канал предупреждений',
+  enabled: 'Включено', channel: 'Канал', channels: 'Каналы', roles: 'Роли', emoji: 'Эмодзи',
+  mode: 'Режим', 'default-channels': 'Каналы по умолчанию', prompts: 'Вопросы', title: 'Заголовок',
+  'single-select': 'Один вариант ответа', required: 'Обязательный ответ', 'in-onboarding': 'Показывать при входе',
+  options: 'Варианты ответа', trigger_type: 'Тип триггера', trigger_metadata: 'Параметры триггера',
+  actions: 'Действия', keyword_filter: 'Ключевые слова', regex_patterns: 'Регулярные выражения',
+  presets: 'Словари Discord', allow_list: 'Исключения', mention_total_limit: 'Лимит упоминаний',
+  mention_raid_protection_enabled: 'Защита от рейдов', custom_message: 'Текст блокировки',
+  duration_seconds: 'Длительность в секундах', 'exempt-channels': 'Каналы-исключения', 'exempt-roles': 'Роли-исключения',
+  invites_disabled_until: 'Приглашения отключены до', dms_disabled_until: 'Личные сообщения отключены до',
+  image: 'Изображение', tags: 'Ключевые слова', file: 'Файл', volume: 'Громкость',
+};
+
+export const enumLabels = {
+  text: 'Текстовый', voice: 'Голосовой', category: 'Категория', announcement: 'Объявления',
+  stage: 'Сцена', forum: 'Форум', media: 'Медиаканал', reconfig: 'Обновить', recreate: 'Пересоздать',
+  rules: 'Правила', moderation: 'Модерация', roles: 'Роли', hello: 'Приветствие',
+};
+
+export const recordNames = {
+  channels: ['канал', 'channel'], roles: ['роль', 'role'], 'virtual-roles': ['шаблон', 'template'],
+  webhooks: ['вебхук', 'webhook'], automod: ['правило', 'rule'], emojis: ['эмодзи', 'emoji'],
+  stickers: ['стикер', 'sticker'], soundboard: ['звук', 'sound'], static: ['пост', 'post'],
+  overwrites: ['права роли', 'role'],
+};
+
+
+const numericLabels = {
+  verification_level: ['Без проверки', 'Подтверждённая почта', 'Аккаунт старше 5 минут', 'На сервере 10 минут', 'Подтверждённый телефон'],
+  default_message_notifications: ['Все сообщения', 'Только упоминания'],
+  explicit_content_filter: ['Выключен', 'Участники без ролей', 'Все участники'],
+  afk_timeout: { 60: '1 минута', 300: '5 минут', 900: '15 минут', 1800: '30 минут', 3600: '1 час' },
+  mode: ['Каналы по умолчанию', 'Каналы и вопросы'],
+  trigger_type: { 1: 'Ключевые слова', 3: 'Спам', 4: 'Словари Discord', 5: 'Массовые упоминания', 6: 'Профиль участника' },
+  presets: { 1: 'Ненормативная лексика', 2: 'Сексуальный контент', 3: 'Оскорбления' },
+};
+
+export function choiceLabel(field, value) {
+  return numericLabels[field]?.[value] ?? enumLabels[value] ?? String(value);
+}
+
+export const newRecordNames = {
+  roles: 'Новая роль', webhooks: 'Публикации', automod: 'Новое правило', stickers: 'Новый стикер',
+  soundboard: 'Новый звук',
+};
+
+export const channelTemplates = [
+  ['text', 'Текстовый канал', 'general', 'общий'],
+  ['category', 'Категория', 'category', 'Новая категория'],
+  ['voice', 'Голосовой канал', 'voice', 'Голосовой'],
+  ['announcement', 'Канал объявлений', 'announcements', 'объявления'],
+  ['stage', 'Сцена', 'stage', 'Сцена'],
+  ['forum', 'Форум', 'forum', 'форум'],
+  ['media', 'Медиаканал', 'media', 'медиа'],
+];

@@ -1,4 +1,4 @@
-import { PermissionFlagsBits } from 'discord.js';
+import { Locale, PermissionFlagsBits } from 'discord.js';
 import { parseDocument, stringify } from 'yaml';
 import { z } from 'zod';
 
@@ -33,6 +33,17 @@ export type ChannelKind = keyof typeof channelTypes;
 export const channelTags = ['rules', 'moderation', 'roles', 'hello'] as const;
 type ChannelTag = typeof channelTags[number];
 const channelRef = z.union([key, z.enum(channelTags.map((tag) => '@' + tag as `@${ChannelTag}`))]).describe('Ключ из channels или ссылка по тегу @rules, @moderation, @roles или @hello. Значения с @ заключаются в кавычки YAML.').meta({ 'x-editor-ref': 'channels-and-tags' });
+const webhookChannelTypes = ['text', 'announcement', 'forum', 'media'] as const;
+const staticChannelTypes = ['text', 'announcement'] as const;
+const voiceChannelTypes = ['voice', 'stage'] as const;
+const slowmodeChannelTypes = ['text', 'voice', 'stage', 'forum', 'media'] as const;
+const childChannelTypes = ['text', 'voice', 'announcement', 'stage', 'forum', 'media'] as const;
+const systemChannelTypes = ['text'] as const;
+const afkChannelTypes = ['voice'] as const;
+const systemFlags = [
+  [1, 'Приветствия'], [2, 'Бусты'], [4, 'Подсказки'], [8, 'Ответы на приветствия'],
+  [16, 'Покупки подписок на роли'], [32, 'Ответы на уведомления о покупках'],
+] as const;
 const staticPost = z.strictObject({
   webhook: key.describe('Ключ входящего вебхука из webhooks. Он должен указывать на этот же канал.').meta({ 'x-editor-ref': 'webhooks' }),
   content: z.union([
@@ -43,17 +54,17 @@ const staticPost = z.strictObject({
 const channel = z.strictObject({
   name: name.describe('Имя канала или категории в Discord. При первой загрузке помогает найти существующий объект.'),
   type: z.enum(['text', 'voice', 'category', 'announcement', 'stage', 'forum', 'media']).describe('Тип канала. announcement, stage, forum и media могут требовать возможности сообщества и доступность функции на сервере.'),
-  parent: key.optional().describe('Ключ родительской категории из channels. Пропуск размещает канал вне категории. Для самих категорий поле недоступно.').meta({ 'x-editor-ref': 'categories' }),
+  parent: key.optional().describe('Ключ родительской категории из channels. Пропуск размещает канал вне категории. Для самих категорий поле недоступно.').meta({ 'x-editor-ref': 'categories', 'x-editor-visible-for': childChannelTypes }),
   position: z.number().int().min(0).max(500).optional().describe('Позиция в списке каналов Discord.'),
-  topic: z.string().max(4096).nullable().optional().describe('Тема канала. Для text и announcement до 1024 символов, для forum и media до 4096. null очищает тему.'),
+  topic: z.string().max(4096).nullable().optional().describe('Тема канала. Для text и announcement до 1024 символов, для forum и media до 4096. null очищает тему.').meta({ 'x-editor-visible-for': webhookChannelTypes }),
   nsfw: z.boolean().optional().describe('Отмечать канал как предназначенный для совершеннолетних.'),
-  slowmode: z.number().int().min(0).max(21600).optional().describe('Задержка между сообщениями в секундах. 0 отключает медленный режим. Поле доступно для text, voice, stage, forum и media.'),
-  bitrate: z.number().int().min(8000).max(384000).optional().describe('Битрейт voice или stage в битах за секунду. Discord ограничивает максимальное значение по возможностям сервера.'),
-  'user-limit': z.number().int().min(0).max(99).optional().describe('Максимум участников в voice или stage. 0 снимает ограничение.'),
+  slowmode: z.number().int().min(0).max(21600).optional().describe('Задержка между сообщениями в секундах. 0 отключает медленный режим. Поле доступно для text, voice, stage, forum и media.').meta({ 'x-editor-visible-for': slowmodeChannelTypes }),
+  bitrate: z.number().int().min(8000).max(384000).optional().describe('Битрейт voice или stage в битах за секунду. Discord ограничивает максимальное значение по возможностям сервера.').meta({ 'x-editor-visible-for': voiceChannelTypes }),
+  'user-limit': z.number().int().min(0).max(99).optional().describe('Максимум участников в voice или stage. 0 снимает ограничение.').meta({ 'x-editor-visible-for': voiceChannelTypes }),
   'on-change': z.enum(['recreate', 'reconfig']).optional().describe('reconfig обновляет канал на месте и сохраняет историю. recreate заменяет канал при изменении и удаляет старую историю только с recreate:true. Категории поддерживают reconfig.'),
   tag: z.enum(channelTags).optional().describe('Уникальный на сервере тег канала. По тегу можно сослаться на канал через строку вроде @rules.'),
   overwrites: z.record(z.union([key, z.literal('@everyone')]), policy).optional().describe('Права канала по ключам из roles или по ключу @everyone. При указании словаря он задаёт весь набор прав для объявленных ролей.'),
-  static: z.record(key, staticPost).optional().describe('Публикации по стабильным ключам для text или announcement. Бот синхронизирует посты через вебхуки и закрывает обычную отправку сообщений. Пустой словарь удаляет отслеживаемые посты.'),
+  static: z.record(key, staticPost).optional().describe('Публикации по стабильным ключам для text или announcement. Бот синхронизирует посты через вебхуки и закрывает обычную отправку сообщений. Пустой словарь удаляет отслеживаемые посты.').meta({ 'x-editor-visible-for': staticChannelTypes }),
 });
 
 const guild = z.strictObject({
@@ -67,15 +78,15 @@ const guild = z.strictObject({
   default_message_notifications: z.union([z.literal(0), z.literal(1)]).optional().describe('Уведомления по умолчанию. 0 — все сообщения, 1 — только упоминания.'),
   explicit_content_filter: z.number().int().min(0).max(2).optional().describe('Фильтр откровенного контента. 0 — выключен, 1 — для участников без ролей, 2 — для всех участников.'),
   afk_timeout: z.literal([60, 300, 900, 1800, 3600]).optional().describe('Сколько секунд бездействия ждать перед переносом в AFK-канал.'),
-  system_channel_flags: z.number().int().min(0).max(63).optional().describe('Битовая маска подавления системных сообщений и кнопок. 1 — приветствия, 2 — бусты, 4 — подсказки, 8 — ответы на приветствия, 16 — покупки Server Shop, 32 — ответы на уведомления о покупках.'),
+  system_channel_flags: z.number().int().min(0).max(63).optional().describe('Битовая маска подавления системных сообщений и кнопок. 1 — приветствия, 2 — бусты, 4 — подсказки, 8 — ответы на приветствия, 16 — покупки Server Shop, 32 — ответы на уведомления о покупках.').meta({ 'x-editor-flags': systemFlags }),
   premium_progress_bar_enabled: z.boolean().optional().describe('Показывать участникам индикатор прогресса бустов.'),
-  preferred_locale: z.string().min(2).max(16).optional().describe('Язык сервера, например ru или en-US. Discord проверяет допустимые локали.'),
+  preferred_locale: z.string().min(2).max(16).optional().describe('Язык сервера, например ru или en-US. Discord проверяет допустимые локали.').meta({ 'x-editor-locales': Object.values(Locale) }),
   features: z.array(z.enum(['COMMUNITY', 'DISCOVERABLE', 'INVITES_DISABLED', 'RAID_ALERTS_DISABLED'])).optional().describe('Управляемые функции сервера. COMMUNITY включает сообщество, DISCOVERABLE публикует сервер в Discovery при соблюдении условий, INVITES_DISABLED приостанавливает приглашения, RAID_ALERTS_DISABLED выключает уведомления о рейдах. Указанный список заменяет набор этих флагов.'),
-  afk_channel_id: channelRef.nullable().optional().describe('Ссылка на voice-канал для неактивных участников. null отключает AFK-канал.'),
-  system_channel_id: channelRef.nullable().optional().describe('Ссылка на text-канал для системных сообщений. null отключает канал.'),
-  rules_channel_id: channelRef.nullable().optional().describe('Ссылка на text-канал правил сообщества. null убирает привязку, если Discord допускает это для сервера.'),
-  public_updates_channel_id: channelRef.nullable().optional().describe('Ссылка на text-канал обновлений Discord для модераторов. null убирает привязку, если сервер допускает это.'),
-  safety_alerts_channel_id: channelRef.nullable().optional().describe('Ссылка на text-канал предупреждений безопасности. null отключает привязку, если сервер допускает это.'),
+  afk_channel_id: channelRef.nullable().optional().describe('Ссылка на voice-канал для неактивных участников. null отключает AFK-канал.').meta({ 'x-editor-channel-types': afkChannelTypes }),
+  system_channel_id: channelRef.nullable().optional().describe('Ссылка на text-канал для системных сообщений. null отключает канал.').meta({ 'x-editor-channel-types': systemChannelTypes }),
+  rules_channel_id: channelRef.nullable().optional().describe('Ссылка на text-канал правил сообщества. null убирает привязку, если Discord допускает это для сервера.').meta({ 'x-editor-channel-types': systemChannelTypes }),
+  public_updates_channel_id: channelRef.nullable().optional().describe('Ссылка на text-канал обновлений Discord для модераторов. null убирает привязку, если сервер допускает это.').meta({ 'x-editor-channel-types': systemChannelTypes }),
+  safety_alerts_channel_id: channelRef.nullable().optional().describe('Ссылка на text-канал предупреждений безопасности. null отключает привязку, если сервер допускает это.').meta({ 'x-editor-channel-types': systemChannelTypes }),
 });
 export const guildChannelFields = [
   'afk_channel_id', 'system_channel_id', 'rules_channel_id', 'public_updates_channel_id', 'safety_alerts_channel_id',
@@ -107,7 +118,7 @@ const welcome = z.strictObject({
   enabled: z.boolean().describe('Показывать экран приветствия при входе на сервер.'),
   description: z.string().max(140).nullable().describe('Вводный текст экрана приветствия. null очищает текст.'),
   channels: z.array(z.strictObject({
-    channel: channelRef.describe('Канал, на который ведёт ссылка с экрана приветствия.'),
+    channel: channelRef.describe('Канал, на который ведёт ссылка с экрана приветствия.').meta({ 'x-editor-channel-types': webhookChannelTypes }),
     description: z.string().min(1).max(100).describe('Подпись ссылки на экране приветствия.'),
     emoji: z.string().max(100).nullable().optional().describe('Эмодзи ссылки. Укажите Unicode или @emoji:ключ. null убирает эмодзи.').meta({ 'x-editor-ref': 'emojis' }),
   })).max(5).describe('До пяти рекомендуемых каналов с подписями и эмодзи.'),
@@ -131,7 +142,7 @@ const automod = z.strictObject({
     }),
     z.strictObject({
       type: z.literal(2).describe('Отправлять уведомление модераторам.'),
-      channel: channelRef.describe('Текстовый канал для уведомлений AutoMod.'),
+      channel: channelRef.describe('Текстовый канал для уведомлений AutoMod.').meta({ 'x-editor-channel-types': systemChannelTypes }),
     }),
     z.strictObject({
       type: z.literal(3).describe('Временно ограничивать общение участника.'),
@@ -172,7 +183,7 @@ export const configSchema = z.strictObject({
   channels: z.record(key, channel).optional().describe('Каналы и категории по стабильным ключам. Сохраняйте ключ при переименовании ранее настроенного канала.'),
   webhooks: z.record(key, z.strictObject({
     name: z.string().trim().min(1).max(80).describe('Отображаемое имя создаваемого вебхука в Discord.'),
-    channel: channelRef.describe('Канал назначения вебхука. Поддерживаются text, announcement, forum и media.'),
+    channel: channelRef.describe('Канал назначения вебхука. Поддерживаются text, announcement, forum и media.').meta({ 'x-editor-channel-types': webhookChannelTypes }),
   })).optional().describe('Входящие вебхуки бота по стабильным ключам. Токены в конфиг не входят.'),
   'auto-role': roleRefSchema.nullable().optional().describe('Ключ роли из roles для новых участников. Требует Server Members Intent в Discord и DISCORD_MEMBER_INTENT=true у бота. null отключает автоназначение.'),
   'welcome-screen': welcome.optional().describe('Приветствие и список ссылок, показываемые при входе на сервер.'),
@@ -236,7 +247,7 @@ export function materializeConfig(config: Config, markdown: ReadonlyMap<string, 
   const roleRef = (ref: string) => {
     if (!Object.hasOwn(config.roles ?? {}, ref)) throw new Error(`Не объявлена роль «${ref}».`);
   };
-  const declaredChannel = (ref: string, types?: ChannelKind[]) => {
+  const declaredChannel = (ref: string, types?: readonly ChannelKind[]) => {
     const id = resolveChannel(ref, config);
     const channel = Object.hasOwn(config.channels ?? {}, id) ? config.channels?.[id] : undefined;
     if (!channel || (types && !types.includes(channel.type))) throw new Error(`Канал «${ref}» отсутствует или имеет неподходящий тип.`);
@@ -254,10 +265,10 @@ export function materializeConfig(config: Config, markdown: ReadonlyMap<string, 
     if (entry.type === 'category' && (entry.parent || entry['on-change'] === 'recreate')) {
       throw new Error(`Категория «${id}» поддерживает только reconfig и не может иметь родительскую категорию.`);
     }
-    const textual = ['text', 'announcement', 'forum', 'media'].includes(entry.type);
-    const ordinaryText = ['text', 'announcement'].includes(entry.type);
-    const slowmode = ['text', 'voice', 'stage', 'forum', 'media'].includes(entry.type);
-    const voice = ['voice', 'stage'].includes(entry.type);
+    const textual = (webhookChannelTypes as readonly ChannelKind[]).includes(entry.type);
+    const ordinaryText = (staticChannelTypes as readonly ChannelKind[]).includes(entry.type);
+    const slowmode = (slowmodeChannelTypes as readonly ChannelKind[]).includes(entry.type);
+    const voice = (voiceChannelTypes as readonly ChannelKind[]).includes(entry.type);
     if ((!textual && entry.topic !== undefined) || (ordinaryText && (entry.topic?.length ?? 0) > 1024)
         || (!slowmode && entry.slowmode !== undefined) || (!voice && (entry.bitrate !== undefined || entry['user-limit'] !== undefined))) {
       throw new Error(`Канал «${id}» содержит поля, несовместимые с его типом.`);
@@ -282,7 +293,7 @@ export function materializeConfig(config: Config, markdown: ReadonlyMap<string, 
       }
     }
   }
-  for (const webhook of Object.values(config.webhooks ?? {})) declaredChannel(webhook.channel, ['text', 'announcement', 'forum', 'media']);
+  for (const webhook of Object.values(config.webhooks ?? {})) declaredChannel(webhook.channel, webhookChannelTypes);
   templateRef(config.everyone?.template);
   for (const entry of Object.values(config.roles ?? {})) templateRef(entry.template);
   if (config['auto-role']) {
@@ -291,7 +302,7 @@ export function materializeConfig(config: Config, markdown: ReadonlyMap<string, 
   }
   for (const field of guildChannelFields) {
     const ref = config.guild?.[field];
-    if (ref) declaredChannel(ref, field === 'afk_channel_id' ? ['voice'] : ['text']);
+    if (ref) declaredChannel(ref, field === 'afk_channel_id' ? afkChannelTypes : systemChannelTypes);
   }
   const emojiRef = (ref?: string | null) => {
     if (ref?.startsWith('@emoji:') && !Object.hasOwn(config.emojis ?? {}, ref.slice(7))) {
@@ -300,7 +311,7 @@ export function materializeConfig(config: Config, markdown: ReadonlyMap<string, 
   };
   if (config.widget?.channel) declaredChannel(config.widget.channel);
   for (const item of config['welcome-screen']?.channels ?? []) {
-    declaredChannel(item.channel, ['text', 'announcement', 'forum', 'media']);
+    declaredChannel(item.channel, webhookChannelTypes);
     emojiRef(item.emoji);
   }
   for (const ref of config.onboarding?.['default-channels'] ?? []) declaredChannel(ref);
@@ -314,7 +325,7 @@ export function materializeConfig(config: Config, markdown: ReadonlyMap<string, 
   for (const rule of Object.values(config.automod ?? {})) {
     for (const ref of rule['exempt-channels'] ?? []) declaredChannel(ref);
     for (const ref of rule['exempt-roles'] ?? []) roleRef(ref);
-    for (const action of rule.actions) if (action.type === 2) declaredChannel(action.channel, ['text']);
+    for (const action of rule.actions) if (action.type === 2) declaredChannel(action.channel, systemChannelTypes);
   }
   for (const entry of Object.values(config.emojis ?? {})) for (const ref of entry.roles ?? []) roleRef(ref);
   for (const entry of Object.values(config.soundboard ?? {})) emojiRef(entry.emoji);

@@ -1,5 +1,6 @@
 import { createForm } from './form.js';
 import { addIcon } from './icons.js';
+import { createSchema } from './form-schema.js';
 
 const source = document.querySelector('#source');
 const gutter = document.querySelector('#gutter');
@@ -211,29 +212,6 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
-function starterValue(schema, depth = 0) {
-  if (depth > 8) return null;
-  if (schema.$ref) return starterValue(models[schema.$ref.split('/').at(-1)], depth + 1);
-  if (Object.hasOwn(schema, 'const')) return schema.const;
-  if (schema.enum) return schema.enum[0];
-  if (schema.anyOf || schema.oneOf) return starterValue((schema.anyOf ?? schema.oneOf)[0], depth + 1);
-  switch (schema.type) {
-    case 'object':
-      if (schema.properties) return Object.fromEntries((schema.required ?? [])
-        .map((key) => [key, starterValue(schema.properties[key], depth + 1)]));
-      if (schema.additionalProperties?.$ref) {
-        return { example: starterValue(schema.additionalProperties, depth + 1) };
-      }
-      return {};
-    case 'array': return [];
-    case 'boolean': return false;
-    case 'integer':
-    case 'number': return schema.minimum ?? 0;
-    case 'string': return '';
-    default: return null;
-  }
-}
-
 sectionSelect.addEventListener('change', () => {
   const name = sectionSelect.value;
   sectionSelect.value = '';
@@ -252,7 +230,7 @@ sectionSelect.addEventListener('change', () => {
     updateSource();
     return;
   }
-  const value = starterValue(models.Config.properties[name]);
+  const value = createSchema(models).starter(models.Config.properties[name], { exampleRecords: true });
   const flow = JSON.stringify(value, null, 2).replaceAll('\n', '\n  ');
   source.value = `${content.trimEnd()}\n${name}: ${flow}\n`.trimStart();
   source.focus();

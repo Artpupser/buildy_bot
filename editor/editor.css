@@ -324,3 +324,62 @@ button:has(> .icon), h2:has(> .icon) {
   .page-heading .actions { flex-wrap: wrap; }
 }
 .field-actions:has(> button[hidden]:only-child) { display: none; }
+
+.navigation-state {
+  margin-left: auto;
+  min-width: 7px;
+  min-height: 7px;
+  color: #b7b9ef;
+  background: #303550;
+  border-radius: 999px;
+  padding: 1px 5px;
+  font-size: .68rem;
+  text-align: center;
+}
+.navigation-state:empty { padding: 0; background: #9c9bea; }
+.entry-key { margin-bottom: 12px; color: var(--muted); font-size: .75rem; }
+.entry-key summary { cursor: pointer; margin-bottom: 6px; }
+.creation-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+.form-content .creation-bar select { width: auto; min-width: min(100%, 170px); }
+.creation-bar button { margin: 0; }
+.category-body > .primary + .category-empty { margin-top: 12px; }
+.category-body > .primary + .collection-empty { margin-top: 12px; }
+.form-content .reference-select { cursor: pointer; }
+.form-content input[type="color"] { height: 36px; padding: 3px; cursor: pointer; }
+.checkbox-menu {
+  width: 100%;
+  margin-bottom: 7px;
+  border: 1px solid #414a65;
+  border-radius: 8px;
+  background: #111622;
+}
+.checkbox-menu > summary {
+  display: flex;
+  align-items: center;
+  min-height: 39px;
+  gap: 7px;
+  padding: 8px 10px;
+  font-size: .85rem;
+  cursor: pointer;
+  list-style: none;
+}
+.checkbox-menu > summary::-webkit-details-marker { display: none; }
+.checkbox-menu > summary .icon { color: var(--accent); }
+.checkbox-menu[open] > summary .icon { transform: rotate(90deg); }
+.checkbox-caption { overflow-wrap: anywhere; }
+.checkbox-panel { padding: 7px; border-top: 1px solid #343d53; }
+.checkbox-panel .checkbox-search { margin-bottom: 6px; }
+.checkbox-options { max-height: 220px; overflow: auto; }
+.checkbox-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: .82rem;
+}
+.checkbox-option:hover { background: #272d42; }
+.checkbox-option input { flex: 0 0 auto; }
+.checkbox-option span { overflow-wrap: anywhere; }
+.checkbox-option small { display: block; color: var(--muted); font-size: .7rem; }
