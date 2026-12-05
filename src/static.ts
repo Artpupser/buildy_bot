@@ -1,10 +1,14 @@
 import { DiscordAPIError, RESTJSONErrorCodes, WebhookType } from 'discord.js';
-import type { Guild, Webhook } from 'discord.js';
+import type { APIEmbed, Guild, Webhook } from 'discord.js';
 import type { Config } from './config.js';
-import { splitMessage } from './files.js';
+import { splitDiscordMessage } from './files.js';
 import type { Ledger, PostState } from './state.js';
 import { auditReason, channelId } from './structure.js';
 
+import { publishMediaIndex, uploadStaticMedia } from './static-media.js';
+import { tenorGifUrl } from './media-sources.js';
+
+const mediaFooter = { text: 'Builder · Медиатека' };
 const allowedMentions = { parse: [] as never[] };
 
 export function missingDiscordObject(error: unknown, code: RESTJSONErrorCodes) {
@@ -27,10 +31,22 @@ async function clearPost(hook: Webhook | undefined, post: PostState, retain = 0)
   }
 }
 
-async function updateMessage(hook: Webhook, id: string, content: string): Promise<boolean> {
+function comparableEmbeds(embeds: readonly APIEmbed[]) {
+  return embeds.map(({ title, url, image }) => {
+    const address = image?.url;
+    const stable = address?.startsWith('https://cdn.discordapp.com/') ? address.split('?')[0] : address;
+    return [title, url, stable];
+  });
+}
+
+async function updateMessage(hook: Webhook, id: string, content: string, embeds: APIEmbed[]): Promise<boolean> {
   try {
     const current = await hook.fetchMessage(id);
-    if (current.content !== content) await hook.editMessage(id, { content, allowedMentions });
+    const media = current.embeds?.filter((embed) => embed.footer?.text === mediaFooter.text) ?? [];
+    const changed = JSON.stringify(comparableEmbeds(media.map((embed) => embed.toJSON()))) !== JSON.stringify(comparableEmbeds(embeds));
+    if (current.content !== content || changed) {
+      await hook.editMessage(id, { content, allowedMentions, ...(media.length || embeds.length ? { embeds } : {}) });
+    }
     return true;
   } catch (error) {
     if (missingDiscordObject(error, RESTJSONErrorCodes.UnknownMessage)) return false;
@@ -39,7 +55,11 @@ async function updateMessage(hook: Webhook, id: string, content: string): Promis
 }
 
 export async function publishStatic(guild: Guild, config: Config, ledger: Ledger) {
-  if (!config.webhooks && !Object.values(config.channels ?? {}).some((channel) => channel.static !== undefined)) return;
+  const media = await uploadStaticMedia(guild, config, ledger);
+  if (!config.webhooks && !Object.values(config.channels ?? {}).some((channel) => channel.static !== undefined)) {
+    await publishMediaIndex(guild, config, ledger);
+    return;
+  }
   const guildHooks = await guild.fetchWebhooks();
   const hooks = guildHooks.filter((hook) => ownedWebhook(guild, hook));
   const configured = new Map<string, Webhook>();
@@ -68,17 +88,26 @@ export async function publishStatic(guild: Guild, config: Config, ledger: Ledger
       if (previous && previous.webhook !== hook.id) await clearPost(hooks.get(previous.webhook), previous);
       const state = previous?.webhook === hook.id ? previous : { webhook: hook.id, messages: [] };
       ledger.data.posts[key] = state;
-      const messages = splitMessage(post.content.text);
+      const attachments = [...new Set(post.media ?? [])].flatMap((key) => {
+        const item = media.get(key);
+        return item ? [{ ...item, footer: mediaFooter }] : [];
+      });
+      for (const gif of new Set(post.gifs ?? [])) {
+        const url = tenorGifUrl(gif);
+        if (url) attachments.push({ image: { url: url.href }, footer: mediaFooter });
+      }
+      const messages = post.content.text.trim() ? splitDiscordMessage(post.content.text) : [''];
       for (const [index, text] of messages.entries()) {
+        const embeds = index === messages.length - 1 ? attachments : [];
         const previousId = state.messages[index];
-        if (previousId && await updateMessage(hook, previousId, text)) continue;
+        if (previousId && await updateMessage(hook, previousId, text, embeds)) continue;
         if (previousId) {
           // A replacement is appended by Discord. Rebuild the suffix in its original order.
           await clearPost(hook, state, index);
           state.messages.length = index;
           await ledger.save();
         }
-        state.messages[index] = (await hook.send({ content: text, allowedMentions })).id;
+        state.messages[index] = (await hook.send({ content: text || undefined, allowedMentions, ...(embeds.length ? { embeds } : {}) })).id;
         await ledger.save();
       }
       if (state.messages.length > messages.length) {
@@ -94,4 +123,5 @@ export async function publishStatic(guild: Guild, config: Config, ledger: Ledger
       await ledger.save();
     }
   }
+  await publishMediaIndex(guild, config, ledger);
 }

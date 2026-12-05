@@ -7,6 +7,7 @@ import {
 } from './channels.js';
 import type { ChannelKind } from './channels.js';
 import { createRoleResolver } from './role-resolver.js';
+import { tenorGifUrl } from './media-sources.js';
 import { permissionsSchema } from './roles.js';
 
 export const fileLimit = 8 * 1024 * 1024;
@@ -40,12 +41,25 @@ const systemFlags = [
   [1, 'Приветствия'], [2, 'Бусты'], [4, 'Подсказки'], [8, 'Ответы на приветствия'],
   [16, 'Покупки подписок на роли'], [32, 'Ответы на уведомления о покупках'],
 ] as const;
+const tenorGif = z.string().max(512).refine((value) => Boolean(tenorGifUrl(value)), 'Укажите прямую HTTPS-ссылку на GIF из CDN Tenor.');
+const staticMedia = z.strictObject({
+  name: name.describe('Название вложения в медиатеке и предпросмотре.'),
+  source: z.union([
+    z.strictObject({
+      data: z.string().regex(/^data:(?:image\/(?:png|jpeg|gif|webp)|audio\/(?:mpeg|ogg|wav|x-wav));base64,[A-Za-z0-9+/]+={0,2}$/)
+        .describe('Файл в data URI Base64. Поддерживаются PNG, JPEG, GIF, WebP, MP3, Ogg и WAV.'),
+    }),
+    z.strictObject({ tenor: tenorGif.describe('Прямая ссылка на GIF, которую бот загружает в системный канал.') }),
+  ]).describe('Источник файла для публикации в медиатеке.'),
+});
 const staticPost = z.strictObject({
   webhook: key.describe('Ключ входящего вебхука из webhooks. Он должен указывать на этот же канал.').meta({ 'x-editor-ref': 'webhooks' }),
   content: z.union([
-    z.strictObject({ text: z.string().min(1).max(200_000).describe('Текст публикации. Поддерживается Markdown Discord, до 200 000 символов.') }),
+    z.strictObject({ text: z.string().max(200_000).describe('Текст публикации. Поддерживается Markdown Discord, до 200 000 символов.') }),
     z.strictObject({ markdown: z.string().regex(/^[^/\\\u0000-\u001f]{1,124}\.md$/i).describe('Точное имя вложенного файла .md. Прикрепите его при вызове /builder apply.') }),
-  ]).describe('Источник публикации. Укажите ровно один вариант, text или markdown.'),
+  ]).describe('Источник публикации. Укажите текст или Markdown-файл. Пустой текст допустим для публикации с медиа.'),
+  media: z.array(key).max(10).optional().describe('Ключи вложений из static-media. Изображения показываются в посте, ссылки на звуки ведут в системный канал.'),
+  gifs: z.array(tenorGif).max(10).optional().describe('Прямые GIF-ссылки Tenor для показа без загрузки в медиатеку. Суммарно в посте поддерживается до 10 медиа.'),
 });
 const channel = z.strictObject({
   name: name.describe('Имя канала или категории в Discord. При первой загрузке помогает найти существующий объект.'),
@@ -173,6 +187,10 @@ export const configSchema = z.strictObject({
   everyone: role.omit({ name: true, position: true, color: true, hoist: true, mentionable: true }).optional().describe('Настройка разрешений встроенной роли @everyone через перечисление прав или виртуальную роль.'),
   roles: z.record(key, role).optional().describe('Настраиваемые роли по стабильным ключам. Эти ключи используются в ссылках внутри YAML.'),
   channels: z.record(key, channel).optional().describe('Каналы и категории по стабильным ключам. Сохраняйте ключ при переименовании ранее настроенного канала.'),
+  'system-channels': z.strictObject({
+    'static-media': channelRef.optional().describe('Ключ текстового канала для загрузки файлов статического контента.'),
+  }).optional().describe('Назначение каналам внутренних функций бота.'),
+  'static-media': z.record(key, staticMedia).optional().describe('Переиспользуемые изображения, GIF и звуки для статических постов.'),
   webhooks: z.record(key, z.strictObject({
     name: z.string().trim().min(1).max(80).describe('Отображаемое имя создаваемого вебхука в Discord.'),
     channel: channelRef.describe('Канал назначения вебхука. Поддерживаются text, announcement, forum и media.').meta({ 'x-editor-channel-types': webhookChannelTypes }),
@@ -235,6 +253,11 @@ export function materializeConfig(config: Config, markdown: ReadonlyMap<string, 
     if (!roles.merge(role).name) throw new Error(`Укажите название для роли «${id}» или выберите шаблон с названием.`);
   }
   if (config.everyone) roles.merge(config.everyone);
+  const library = config['system-channels']?.['static-media'];
+  if (library) declaredChannel(library, systemChannelTypes);
+  if (!library && Object.keys(config['static-media'] ?? {}).length) {
+    throw new Error('Выберите текстовый канал медиатеки в system-channels.static-media.');
+  }
   const tags = new Set<string>();
   const channelSpecs = Object.entries(config.channels ?? {});
   for (const [id, entry] of channelSpecs) {
@@ -261,6 +284,15 @@ export function materializeConfig(config: Config, markdown: ReadonlyMap<string, 
       const webhook = Object.hasOwn(config.webhooks ?? {}, post.webhook) ? config.webhooks?.[post.webhook] : undefined;
       if (!webhook || declaredChannel(webhook.channel) !== id) {
         throw new Error(`Для канала «${id}» нужен вебхук «${post.webhook}» с ссылкой на этот канал.`);
+      }
+      const media = post.media ?? [];
+      const gifs = post.gifs ?? [];
+      if (media.length + gifs.length > 10) throw new Error(`В посте канала «${id}» больше 10 медиа.`);
+      for (const ref of media) {
+        if (!Object.hasOwn(config['static-media'] ?? {}, ref)) throw new Error(`Не объявлено вложение «${ref}».`);
+      }
+      if ('text' in post.content && !post.content.text.trim() && !media.length && !gifs.length) {
+        throw new Error(`Укажите текст или медиа для поста в канале «${id}».`);
       }
       if ('markdown' in post.content && markdown) {
         const value = markdown.get(post.content.markdown);

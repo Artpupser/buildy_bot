@@ -12,6 +12,7 @@ export const groups = [
     ['welcome-screen', 'Экран приветствия', 'door'], ['onboarding', 'Онбординг', 'list'],
     ['webhooks', 'Вебхуки', 'link'],
   ]],
+  ['Контент', [['static-content', 'Статический контент', 'list']]],
   ['Медиа', [
     ['emojis', 'Эмодзи', 'smile'], ['stickers', 'Стикеры', 'sticker'], ['soundboard', 'Звуковая панель', 'sound'],
   ]],

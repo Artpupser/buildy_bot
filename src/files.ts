@@ -5,7 +5,12 @@ export async function discordDownload(value: string, limit = fileLimit): Promise
   if (url.protocol !== 'https:' || !['cdn.discordapp.com', 'media.discordapp.net'].includes(url.host)
       || url.username || url.password) throw new Error('Ожидался файл из CDN Discord.');
   const response = await fetch(url, { signal: AbortSignal.timeout(30_000), redirect: 'error' });
-  if (!response.ok || !response.body) throw new Error(`Discord CDN вернул HTTP ${response.status}.`);
+  if (!response.ok) throw new Error(`Discord CDN вернул HTTP ${response.status}.`);
+  return readBounded(response, limit);
+}
+
+export async function readBounded(response: Response, limit: number): Promise<Buffer> {
+  if (!response.body) throw new Error('В ответе отсутствует файл.');
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let length = 0;
@@ -33,21 +38,50 @@ export function decodeDataUri(uri: string) {
   return { mime, bytes };
 }
 
-export function splitMessage(text: string): string[] {
+function messageChunks(text: string, limit: number): string[] {
   const messages = [];
   let offset = 0;
   while (offset < text.length) {
-    let end = Math.min(offset + 2000, text.length);
+    let end = Math.min(offset + limit, text.length);
     if (end < text.length) {
       const lineEnd = text.lastIndexOf('\n', end - 1);
       const space = text.lastIndexOf(' ', end - 1);
-      if (lineEnd >= offset + 1000) end = lineEnd + 1;
-      else if (space >= offset + 1000) end = space + 1;
+      if (lineEnd >= offset + Math.floor(limit / 2)) end = lineEnd + 1;
+      else if (space >= offset + Math.floor(limit / 2)) end = space + 1;
       else if ((text.charCodeAt(end) & 0xfc00) === 0xdc00) end--;
     }
     const message = text.slice(offset, end);
-    messages.push(message.trim() ? message : '\u200b');
+    messages.push(message);
     offset = end;
   }
   return messages;
+}
+
+export function splitMessage(text: string): string[] {
+  return messageChunks(text, 2000).map((part) => part.trim() ? part : '\u200b');
+}
+
+export function splitDiscordMessage(text: string): string[] {
+  if (text.length <= 2000) return splitMessage(text);
+  const markers = [...text.matchAll(/^ {0,3}(`{3,16})([^`\r\n]{0,48})\r?$/gm)];
+  if (!markers.length) return splitMessage(text);
+  let open: { ticks: string; language: string } | undefined;
+  let index = 0;
+  let offset = 0;
+  return messageChunks(text, 1900).map((part) => {
+    const prefix = open ? open.ticks + open.language + '\n' : '';
+    offset += part.length;
+    while (index < markers.length) {
+      const match = markers[index];
+      if (!match || match.index + match[0].length > offset) break;
+      index++;
+      const ticks = match[1] ?? '';
+      const language = match[2]?.trim() ?? '';
+      if (!open) open = { ticks, language };
+      else if (!language && ticks.length >= open.ticks.length) open = undefined;
+    }
+    const suffix = open ? (part.endsWith('\n') ? '' : '\n') + open.ticks : '';
+    const message = prefix + part + suffix;
+    return message.trim() ? message : '\u200b';
+  });
 }

@@ -6,6 +6,7 @@ import { createSchema, object, schemaOptions, referenceChoices, nextKey } from '
 
 import { createRoleResolver } from '/assets/role-resolver.js';
 import { openDocument, renameRecord, writeValue } from './form-document.js';
+import { renderStaticWorkspace } from './static-workspace.js';
 import { previewTree } from './preview-tree.js';
 import { assignedPositions, createReorder, previewMove } from './reorder.js';
 
@@ -22,6 +23,7 @@ export function createForm(navigation, content, onChange, onError) {
   let schemaTools;
   let selectedChannel;
   let selectedRole;
+  const staticState = { tab: 'posts' };
   let roleResolver;
   const collapsedChannels = new Set();
   const openMenus = new Map();
@@ -163,16 +165,6 @@ export function createForm(navigation, content, onChange, onError) {
     chooseItem(path, key);
     update(() => {
       if (!draft.hasIn(path)) write(path, {});
-      if (last === 'static') {
-        const channel = path[1];
-        const existing = referenceChoices(root, 'webhooks', { channel })[0]?.value;
-        const webhook = existing ?? nextKey(root.webhooks ?? {}, `${channel.slice(0, 52)}-posts`);
-        if (!existing) {
-          if (!draft.has('webhooks')) write(['webhooks'], {});
-          write(['webhooks', webhook], { name: 'Публикации', channel });
-        }
-        value.webhook = webhook;
-      }
       write([...path, key], value);
     }, true);
   }
@@ -562,6 +554,7 @@ export function createForm(navigation, content, onChange, onError) {
     } else if (schema.type === 'object' && schema.properties) {
       const fields = element('div', 'form-fields');
       for (const [key, property] of Object.entries(schema.properties)) {
+        if (path[0] === 'channels' && path.length === 2 && key === 'static') continue;
         if (path[0] === 'channels' && path.length === 2 && value?.[key] === undefined) {
           const visibleFor = property['x-editor-visible-for'];
           if (visibleFor && !visibleFor.includes(value?.type)) continue;
@@ -618,8 +611,7 @@ export function createForm(navigation, content, onChange, onError) {
     } else if (path.at(-1) === 'overwrites' && value === undefined) {
       overwriteMenu(controls, schema, path, value);
     } else if (structured && value === undefined) {
-      if (path.at(-1) === 'static') controls.append(button('Добавить пост', () => addRecord(path, schema), 'plus', 'quiet'));
-      else controls.append(button('Настроить', reset, 'plus', 'quiet'));
+      controls.append(button('Настроить', reset, 'plus', 'quiet'));
     } else if ((schema.type === 'object' && schema.properties && !object(value) && (!permissions || value !== undefined))
       || (!structured && value !== undefined && !matches(schema, value))) {
       controls.append(element('p', 'field-hint', 'Тип значения отличается от схемы.'), button('Заменить', reset));
@@ -705,6 +697,14 @@ export function createForm(navigation, content, onChange, onError) {
       const path = [section, selected];
       const item = dereference(schema.additionalProperties);
       control(editor, item, item, path, spec, current.label);
+      if (channels && ['text', 'announcement'].includes(spec.type)) {
+        editor.append(button('Статические посты', () => {
+          staticState.channel = selected;
+          staticState.post = undefined;
+          staticState.tab = 'posts';
+          navigate('static-content');
+        }, 'list', 'quiet'));
+      }
       editor.append(button('Убрать из конфига', () => update(() => {
         draft.deleteIn(path);
         if (channels && spec.type === 'category') {
@@ -729,21 +729,22 @@ export function createForm(navigation, content, onChange, onError) {
     root = draft.toJS({ maxAliasCount: 0 }) ?? {};
     roleResolver = createRoleResolver(root['virtual-roles']);
     const properties = models.Config.properties;
-    if (!Object.hasOwn(properties, active)) active = 'version';
+    const dedicated = new Set(['static-content', 'system-channels', 'static-media']);
+    if (!Object.hasOwn(properties, active) && active !== 'static-content') active = 'version';
     const sections = groups.flatMap(([, sections]) => sections);
     const section = sections.find(([key]) => key === active) ?? [active, active, 'grid'];
-    const extra = Object.keys(properties).filter((key) => !sections.some(([id]) => id === key));
+    const extra = Object.keys(properties).filter((key) => !dedicated.has(key) && !sections.some(([id]) => id === key));
     const menu = extra.length ? [...groups, ['Другие настройки', extra.map((key) => [key, key, 'grid'])]] : groups;
     navigation.replaceChildren();
     for (const [heading, entries] of menu) {
       const group = element('div', 'navigation-group');
       group.append(element('h3', '', heading));
       for (const [key, label, glyph] of entries) {
-        if (!Object.hasOwn(properties, key)) continue;
+        if (!Object.hasOwn(properties, key) && key !== 'static-content') continue;
         const item = button(label, () => navigate(key), glyph, 'navigation-item');
         item.dataset.section = key;
         if (Object.hasOwn(root, key)) {
-          const state = element('span', 'navigation-state', object(root[key]) && properties[key].additionalProperties
+          const state = element('span', 'navigation-state', object(root[key]) && properties[key]?.additionalProperties
             ? String(Object.keys(root[key]).length) : '');
           state.setAttribute('aria-hidden', 'true');
           item.append(state);
@@ -762,6 +763,12 @@ export function createForm(navigation, content, onChange, onError) {
     content.replaceChildren(heading);
     const body = element('div', 'category-body');
     content.append(body);
+    if (active === 'static-content') {
+      body.append(renderStaticWorkspace(root, staticState, {
+        write, remove: (path) => draft.deleteIn(path), update, rerender: render, error: onError,
+      }));
+      return;
+    }
     if (active === 'channels' && (!value || object(value)) && !Object.keys(value ?? {}).length) {
       body.append(button('Создать базовую структуру', () => set(['channels'], {
         community: { name: 'Сообщество', type: 'category' },
@@ -807,6 +814,8 @@ export function createForm(navigation, content, onChange, onError) {
       collapsedChannels.clear();
       selectedChannel = undefined;
       selectedRole = undefined;
+      staticState.request?.abort();
+      Object.assign(staticState, { tab: 'posts', channel: undefined, post: undefined, asset: undefined, results: undefined, query: undefined });
       dirty = false;
       render();
     },

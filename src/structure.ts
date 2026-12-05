@@ -87,11 +87,17 @@ export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, r
     if (!role) {
       role = await rest.post(route, { body, reason: auditReason }) as APIRole;
       roles.push(role);
-    } else if (role.name !== body.name || (colors && primaryColor !== (role.colors?.primary_color ?? role.color))
-      || (body.permissions !== undefined && role.permissions !== body.permissions)
-      || (body.hoist !== undefined && role.hoist !== body.hoist)
-      || (body.mentionable !== undefined && role.mentionable !== body.mentionable)) {
-      await rest.patch(Routes.guildRole(guild.id, role.id), { body, reason: auditReason });
+    } else {
+      const changes = {
+        name: role.name !== body.name ? body.name : undefined,
+        permissions: role.permissions !== body.permissions ? body.permissions : undefined,
+        colors: primaryColor !== (role.colors?.primary_color ?? role.color) ? body.colors : undefined,
+        hoist: role.hoist !== body.hoist ? body.hoist : undefined,
+        mentionable: role.mentionable !== body.mentionable ? body.mentionable : undefined,
+      };
+      if (Object.values(changes).some((value) => value !== undefined)) {
+        await rest.patch(Routes.guildRole(guild.id, role.id), { body: changes, reason: auditReason });
+      }
     }
     await ledger.bind('roles', key, role.id);
   }

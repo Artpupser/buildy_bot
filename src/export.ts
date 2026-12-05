@@ -1,6 +1,6 @@
 import { GuildFeature } from 'discord.js';
 import type { APIAutoModerationRule, Guild } from 'discord.js';
-import { configSchema, fileLimit, guildChannelFields, guildImageFields, mutableFeatures } from './config.js';
+import { configSchema, fileLimit, resolveChannel, guildChannelFields, guildImageFields, mutableFeatures } from './config.js';
 import type { ChannelConfig, Config } from './config.js';
 import { fetchEmojis, fetchSounds, fetchStickers } from './expressions.js';
 import { asDataUri, discordDownload } from './files.js';
@@ -81,6 +81,30 @@ export async function exportLive(guild: Guild, ledger: Ledger, media: boolean): 
       bitrate: item.bitrate, 'user-limit': item.user_limit, tag: previous?.tag,
       'on-change': previous?.['on-change'], overwrites, static: staticPosts,
     };
+  }
+  let library: string | undefined;
+  const savedLibrary = saved?.['system-channels']?.['static-media'];
+  if (saved && savedLibrary) {
+    const key = resolveChannel(savedLibrary, saved);
+    const previous = saved.channels?.[key];
+    if (!channels[key] && previous && !Object.values(channels).some((entry) => entry.tag === previous.tag && previous.tag)) {
+      channels[key] = { ...previous, parent: previous.parent && channels[previous.parent] ? previous.parent : undefined };
+    }
+    if (channels[key]?.type === 'text') library = key;
+  }
+  const staticMedia = library && saved?.['static-media']
+    ? Object.fromEntries(Object.entries(saved['static-media']).filter(([, item]) => media || 'tenor' in item.source))
+    : undefined;
+  for (const channel of Object.values(channels)) {
+    if (!channel.static) continue;
+    channel.static = Object.fromEntries(Object.entries(channel.static).flatMap(([key, post]) => {
+      const retained = post.media?.filter((ref) => Object.hasOwn(staticMedia ?? {}, ref));
+      if (retained) {
+        if ('text' in post.content && !post.content.text.trim() && !retained.length && !post.gifs?.length) return [];
+        return [[key, { ...post, media: retained }]];
+      }
+      return [[key, post]];
+    }));
   }
   const exportRoles = (ids: Iterable<string>) =>
     Array.from(ids, (id) => roleKeys.get(id)).filter((key): key is string => key !== undefined && key !== '@everyone');
@@ -174,7 +198,7 @@ export async function exportLive(guild: Guild, ledger: Ledger, media: boolean): 
   const config: Config = {
     version: 1, guild: guildConfig, 'virtual-roles': templates.success ? templates.data : undefined,
     everyone: everyone ? { permissions: permissionsFromMasks(everyone.permissions) } : undefined,
-    roles, channels, webhooks, automod, emojis: emojiConfig, stickers: stickerConfig, soundboard: soundConfig,
+    roles, channels, webhooks, 'system-channels': library ? { 'static-media': library } : undefined, 'static-media': staticMedia, automod, emojis: emojiConfig, stickers: stickerConfig, soundboard: soundConfig,
     'auto-role': ledger.data.autoRole ? roleKeys.get(ledger.data.autoRole) : saved?.['auto-role'] === null ? null : undefined,
     widget: { enabled: widget.enabled, channel: widget.channel_id ? channelKeys.get(widget.channel_id) ?? null : null },
   };

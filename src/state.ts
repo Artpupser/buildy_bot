@@ -14,6 +14,8 @@ interface GuildState {
   autoRole?: string;
   bindings: Partial<Record<BindingKind, Record<string, string>>>;
   posts: Record<string, PostState>;
+  media?: Record<string, string>;
+  mediaIndex?: Record<string, string[]>;
   replacements: Record<string, string>;
 }
 

@@ -1,0 +1,94 @@
+.static-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 5px 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+.static-tabs button {
+  background: transparent;
+  border-color: transparent;
+  padding: 7px;
+  text-align: left;
+  font-size: .79rem;
+  color: var(--muted);
+}
+.static-tabs button[aria-pressed="true"] { border-color: #555486; background: #2a2a46; color: #f0efff; }
+.static-surface { padding-top: 12px; }
+.static-workspace button, .static-workspace input, .static-workspace select { max-width: 100%; }
+.static-selection, .post-tools, .static-system-row, .tenor-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-start;
+  margin-bottom: 10px;
+}
+.static-workspace .static-selection select, .static-workspace .tenor-bar input { flex: 1 1 120px; width: auto; min-width: 0; }
+.static-workspace .static-system-row select, .static-workspace .post-tools select { width: auto; flex: 1 1 160px; }
+.static-system-row .field-title { flex: 1 0 100%; padding: 4px 0; }
+.post-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  gap: 12px;
+  min-width: 0;
+  align-items: start;
+}
+.post-composer { display: grid; min-width: 0; gap: 7px; }
+.composer-toolbar { display: flex; flex-wrap: wrap; gap: 4px; padding: 5px; background: #222738; border-radius: 6px; }
+.composer-toolbar .quiet {
+  flex: 0 0 auto;
+  min-width: 27px;
+  min-height: 27px;
+  padding: 3px 4px;
+  font: 600 .8rem var(--mono);
+  color: #e3e5ff;
+}
+.static-workspace .discord-composer {
+  font: .85rem/1.48 var(--mono);
+  min-height: 210px;
+  resize: vertical;
+}
+.post-length { color: var(--muted); font-size: .73rem; text-align: right; }
+.post-tools { font-size: .78rem; }
+.post-tools .checkbox-menu { flex: 1 0 100%; }
+.post-gifs { display: flex; flex-wrap: wrap; gap: 5px; }
+.discord-preview { min-width: 0; margin-top: 3px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #161922; }
+.discord-preview h3 { margin: 0; padding: 9px 11px; border-bottom: 1px solid var(--line); font-size: .82rem; }
+.discord-message { padding: 11px; }
+.discord-message-header { display: flex; align-items: center; gap: 8px; font-size: .87rem; font-weight: 650; }
+.discord-avatar { display: grid; place-items: center; width: 30px; height: 30px; background: #4653a9; border-radius: 50%; }
+.discord-output { min-width: 0; overflow-wrap: anywhere; padding-top: 4px; font-size: .88rem; line-height: 1.45; }
+.discord-markdown p, .discord-markdown ul, .discord-markdown ol { margin: .35em 0; }
+.discord-markdown h1, .discord-markdown h2, .discord-markdown h3 { margin: .45em 0; padding: 0; border: 0; font-size: 1.06em; }
+.discord-markdown h1 { font-size: 1.34em; }
+.discord-markdown h2 { font-size: 1.18em; }
+.discord-markdown ul, .discord-markdown ol { padding-left: 1.5em; }
+.discord-markdown code { padding: .13em .3em; background: #242a38; border-radius: 4px; font: .87em var(--mono); white-space: pre-wrap; }
+.discord-markdown pre { margin: .5em 0; padding: .55em; background: #242a38; border: 1px solid #303747; border-radius: 4px; white-space: pre-wrap; }
+.discord-markdown pre > code { padding: 0; }
+.discord-markdown blockquote { margin: .4em 0; padding-left: .55em; border-left: 3px solid #657089; }
+.discord-markdown .discord-subtext { color: var(--muted); font-size: .75em; }
+.discord-markdown a, .external-link { color: #a6c8ff; text-decoration: underline; }
+.discord-spoiler { background: #080a0f; border-radius: 3px; color: transparent; padding: 0 .15em; cursor: pointer; }
+.discord-spoiler:not(.is-open) * { visibility: hidden; }
+.discord-spoiler.is-open { color: inherit; background: #2b3040; }
+.discord-media { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 8px; margin-top: 8px; }
+.discord-media figure { margin: 0; min-width: 0; padding: 7px; }
+.discord-media img { display: block; max-width: 100%; max-height: 245px; border-radius: 6px; }
+.discord-media audio { display: block; width: 100%; }
+.discord-media figcaption { color: var(--muted); font-size: .76rem; margin-top: 4px; }
+.tenor-bar .external-link { align-self: center; font-size: .78rem; }
+.tenor-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 115px), 1fr)); gap: 8px; }
+.tenor-card {
+  min-width: 0;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+}
+.tenor-card img { width: 100%; height: 100px; object-fit: cover; background: #101520; border-radius: 6px; }
+.tenor-card .external-link { color: var(--muted); font-size: .73rem; overflow-wrap: anywhere; }
+.tenor-card button { justify-content: center; font-size: .72rem; }

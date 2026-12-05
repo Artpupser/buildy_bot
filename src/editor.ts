@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { z } from 'zod';
+import { resolveTenor, searchTenor } from './tenor.js';
 import { configSchema, fileLimit, materializeConfig, parseConfig } from './config.js';
 
 type Schema = Record<string, unknown> & {
@@ -84,6 +85,9 @@ const files = [
   ['/editor.css', 'editor.css', mime.css],
   ['/editor.js', 'editor.js', mime.js],
   ['/form.js', 'form.js', mime.js],
+  ['/static-workspace.js', 'static-workspace.js', mime.js],
+  ['/discord-preview.js', 'discord-preview.js', mime.js],
+  ['/static-workspace.css', 'static-workspace.css', mime.css],
   ['/form-layout.js', 'form-layout.js', mime.js],
   ['/form-controls.js', 'form-controls.js', mime.js],
   ['/preview-tree.js', 'preview-tree.js', mime.js],
@@ -107,6 +111,7 @@ await Promise.all(modules.filter((entry) => entry.isFile() && entry.name.endsWit
   assets.set(`/assets/yaml/${route}`, { type: mime.js, body: await readFile(file) });
 }));
 assets.set('/assets/role-resolver.js', { type: mime.js, body: await readFile(new URL('./role-resolver.js', import.meta.url)) });
+assets.set('/assets/markdown-it.js', { type: mime.js, body: await readFile(new URL(import.meta.resolve('markdown-it/browser'))) });
 const scalar = new URL('./browser/standalone.js', import.meta.resolve('@scalar/api-reference'));
 assets.set('/scalar.js', { type: mime.js, body: await readFile(scalar) });
 assets.set('/openapi.json', { type: mime.json, body: JSON.stringify(openApiDocument()) });
@@ -156,11 +161,28 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   response.setHeader('Referrer-Policy', 'no-referrer');
   response.setHeader('Content-Security-Policy', [
     "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data:", "font-src 'self' data:", "object-src 'none'", "frame-ancestors 'self'", "base-uri 'none'",
+    "img-src 'self' data: https://media.tenor.com https://media1.tenor.com", "media-src 'self' data:", "font-src 'self' data:", "object-src 'none'", "frame-ancestors 'self'", "base-uri 'none'",
   ].join('; '));
   const path = request.url?.split('?')[0] ?? '/';
   if (path === '/api/validate' && request.method === 'POST') {
     await validate(request, response);
+    return;
+  }
+  if (request.method === 'GET' && (path === '/api/tenor/search' || path === '/api/tenor/resolve')) {
+    const query = new URL(request.url ?? '/', 'http://editor.local').searchParams;
+    const search = path.endsWith('/search');
+    const value = query.get(search ? 'q' : 'url')?.trim() ?? '';
+    if (!value || value.length > (search ? 100 : 512)) {
+      json(response, 422, false, search ? 'Введите запрос до 100 символов.' : 'Вставьте ссылку Tenor.');
+      return;
+    }
+    try {
+      const result = search ? { items: await searchTenor(value) } : { item: await resolveTenor(value) };
+      response.writeHead(200, { 'Content-Type': mime.json, 'Cache-Control': 'no-store' });
+      response.end(JSON.stringify(result));
+    } catch (error) {
+      json(response, 502, false, error instanceof Error ? error.message : 'Tenor временно недоступен.');
+    }
     return;
   }
   const asset = assets.get(path);
