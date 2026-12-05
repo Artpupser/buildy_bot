@@ -7,6 +7,8 @@ import { asDataUri, discordDownload } from './files.js';
 import { fetchAutoMod, fetchGuild, fetchOnboarding, fetchWelcome, fetchWidget } from './settings.js';
 import { ownedWebhook } from './static.js';
 import type { Ledger } from './state.js';
+import { slowmodeChannelTypes, supportsChannelType, webhookChannelTypes } from './channels.js';
+import { permissionsFromMasks } from './roles.js';
 import { fetchStructure, supportedKind } from './structure.js';
 
 const cdn = 'https://cdn.discordapp.com';
@@ -38,7 +40,7 @@ export async function exportLive(guild: Guild, ledger: Ledger, media: boolean): 
     if (role.id === guild.id || role.managed) continue;
     const key = ledger.key('roles', role.id) ?? `role-${role.id}`;
     roleKeys.set(role.id, key);
-    roles[key] = { name: role.name, position: role.position, permissions: role.permissions,
+    roles[key] = { name: role.name, position: role.position, permissions: permissionsFromMasks(role.permissions),
       color: roleColor(role.colors?.primary_color ?? role.color), hoist: role.hoist, mentionable: role.mentionable };
   }
   for (const channel of snapshot.channels) {
@@ -58,7 +60,7 @@ export async function exportLive(guild: Guild, ledger: Ledger, media: boolean): 
     const overwrites: NonNullable<ChannelConfig['overwrites']> = {};
     for (const overwrite of item.permission_overwrites ?? []) {
       const role = roleKeys.get(overwrite.id);
-      if (overwrite.type === 0 && role) overwrites[role] = { allow: overwrite.allow, deny: overwrite.deny };
+      if (overwrite.type === 0 && role) overwrites[role] = { permissions: permissionsFromMasks(overwrite.allow, overwrite.deny) };
     }
     const staticPosts = previous?.static && Object.fromEntries(Object.entries(previous.static)
       .filter(([, post]) => webhooks[post.webhook]?.channel === key));
@@ -73,9 +75,9 @@ export async function exportLive(guild: Guild, ledger: Ledger, media: boolean): 
     }
     channels[key] = {
       name: item.name, type, position: item.position, parent: item.parent_id ? channelKeys.get(item.parent_id) : undefined,
-      topic: ['text', 'announcement', 'forum', 'media'].includes(type) ? item.topic ?? null : undefined,
+      topic: supportsChannelType(webhookChannelTypes, type) ? item.topic ?? null : undefined,
       nsfw: item.nsfw,
-      slowmode: ['text', 'voice', 'stage', 'forum', 'media'].includes(type) ? item.rate_limit_per_user : undefined,
+      slowmode: supportsChannelType(slowmodeChannelTypes, type) ? item.rate_limit_per_user : undefined,
       bitrate: item.bitrate, 'user-limit': item.user_limit, tag: previous?.tag,
       'on-change': previous?.['on-change'], overwrites, static: staticPosts,
     };
@@ -168,9 +170,10 @@ export async function exportLive(guild: Guild, ledger: Ledger, media: boolean): 
   }
 
   const everyone = snapshot.roles.find((entry) => entry.id === guild.id);
+  const templates = configSchema.shape['virtual-roles'].safeParse(saved?.['virtual-roles']);
   const config: Config = {
-    version: 1, guild: guildConfig, 'virtual-roles': saved?.['virtual-roles'],
-    everyone: everyone ? { permissions: everyone.permissions } : undefined,
+    version: 1, guild: guildConfig, 'virtual-roles': templates.success ? templates.data : undefined,
+    everyone: everyone ? { permissions: permissionsFromMasks(everyone.permissions) } : undefined,
     roles, channels, webhooks, automod, emojis: emojiConfig, stickers: stickerConfig, soundboard: soundConfig,
     'auto-role': ledger.data.autoRole ? roleKeys.get(ledger.data.autoRole) : saved?.['auto-role'] === null ? null : undefined,
     widget: { enabled: widget.enabled, channel: widget.channel_id ? channelKeys.get(widget.channel_id) ?? null : null },

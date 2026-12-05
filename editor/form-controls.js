@@ -101,3 +101,56 @@ export function checkboxMenu(label, options, values, onChange, { maximum, open =
   if (focus !== undefined) queueMicrotask(() => checkboxes.find((check) => check.dataset.option === String(focus))?.focus());
   return menu;
 }
+
+export function permissionRows(label, keys, values, onChange, inherited = {}) {
+  const field = element('div', 'permission-editor');
+  const search = element('input');
+  search.type = 'search';
+  search.placeholder = 'Найти разрешение';
+  search.setAttribute('aria-label', `Поиск — ${label}`);
+  const list = element('div', 'permission-list');
+  const states = [[-1, 'Нет'], [0, 'Не задано'], [1, 'Да']];
+  for (const key of keys) {
+    const row = element('div', 'permission-row');
+    row.dataset.permission = key;
+    const caption = element('span', 'permission-name', key);
+    const choices = element('div', 'permission-states');
+    choices.setAttribute('role', 'group');
+    choices.setAttribute('aria-label', key);
+    let value = values[key];
+    const buttons = [];
+    function refresh() {
+      const effective = value ?? inherited[key] ?? 0;
+      for (const control of buttons) {
+        control.setAttribute('aria-pressed', String(Number(control.dataset.state) === effective));
+      }
+      reset.hidden = value === undefined;
+      caption.title = value === undefined && inherited[key] !== undefined ? 'Взято из виртуальной роли' : '';
+    }
+    const reset = button('↶', () => {
+      onChange(key, undefined);
+      value = undefined;
+      refresh();
+    }, undefined, 'permission-reset');
+    reset.setAttribute('aria-label', `Сбросить — ${key}`);
+    for (const [state, title] of states) {
+      const option = button(title, () => {
+        onChange(key, state);
+        value = state;
+        refresh();
+      }, undefined, 'permission-state');
+      option.dataset.state = state;
+      buttons.push(option);
+      choices.append(option);
+    }
+    row.append(caption, choices, reset);
+    refresh();
+    list.append(row);
+  }
+  search.addEventListener('input', () => {
+    const query = search.value.trim().toLowerCase();
+    for (const row of list.children) row.hidden = !row.dataset.permission.toLowerCase().includes(query);
+  });
+  field.append(search, list);
+  return field;
+}

@@ -33,9 +33,11 @@ Follow `.codex/skills/testing-skill/SKILL.md`
 ## Centralized Systems
 | Name | Purpose | Canonical path |
 |------|---------|----------------|
-| Конфигурация | Схема YAML, виртуальные роли и проверка ссылок | `src/config.ts` |
+| Конфигурация | Схема YAML и проверка ссылок | `src/config.ts` |
 | Сборка сервера | Применение и восстановление конфигурации | `src/builder.ts` |
 | Экспорт | Перенос структуры и настроек сервера в YAML | `src/export.ts` |
 | Состояние | Привязка ключей и статического контента к объектам Discord | `src/state.ts` |
 | Discord | Slash-команды и обработка входа участника | `src/index.ts` |
 | Редактор и справочник | HTML, локальная проверка YAML и OpenAPI для Scalar | `src/editor.ts` |
+| Роли и разрешения | Наследование для бота и редактора, преобразование разрешений в маски Discord | `src/role-resolver.ts`, `src/roles.ts` |
+| Типы каналов | Типы и доступные настройки для YAML, Discord и формы | `src/channels.ts` |

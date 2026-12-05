@@ -73,7 +73,7 @@ export function choiceLabel(field, value) {
 }
 
 export const newRecordNames = {
-  roles: 'Новая роль', webhooks: 'Публикации', automod: 'Новое правило', stickers: 'Новый стикер',
+  roles: 'Новая роль', 'virtual-roles': 'Новая виртуальная роль', webhooks: 'Публикации', automod: 'Новое правило', stickers: 'Новый стикер',
   soundboard: 'Новый звук',
 };
 

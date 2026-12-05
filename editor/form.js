@@ -1,11 +1,12 @@
-import { isMap, isScalar, isSeq, parseDocument } from '/assets/yaml/dist/index.js';
+import { isMap, isSeq } from '/assets/yaml/dist/index.js';
 import { addIcon } from './icons.js';
 import { groups, labels, recordNames, choiceLabel, channelTemplates, newRecordNames } from './form-layout.js';
-import { button, element, singleChoice, checkboxMenu } from './form-controls.js';
+import { button, element, singleChoice, checkboxMenu, permissionRows } from './form-controls.js';
 import { createSchema, object, schemaOptions, referenceChoices, nextKey } from './form-schema.js';
 
-const allowedKey = (key, name) => (name === 'overwrites' && key === '@everyone')
-  || (/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(key) && !['__proto__', 'prototype', 'constructor'].includes(key));
+import { createRoleResolver } from '/assets/role-resolver.js';
+import { openDocument, renameRecord, writeValue } from './form-document.js';
+import { channelTree } from './channel-tree.js';
 
 export function createForm(navigation, content, onChange, onError) {
   let models;
@@ -16,6 +17,9 @@ export function createForm(navigation, content, onChange, onError) {
   let focusTarget;
   let root = {};
   let schemaTools;
+  let selectedChannel;
+  let roleResolver;
+  const collapsedChannels = new Set();
   const openMenus = new Map();
 
   const dereference = (schema) => schemaTools.dereference(schema);
@@ -36,32 +40,44 @@ export function createForm(navigation, content, onChange, onError) {
     return draft.getIn(path, node);
   }
 
+  function changed(rerender) {
+    dirty = true;
+    onChange();
+    if (rerender) render();
+  }
+
   function update(action, rerender = false) {
     try {
       action();
-      dirty = true;
-      onChange();
-      if (rerender) render();
+      changed(rerender);
     } catch (error) {
       onError(error.message);
     }
   }
 
-  function write(path, value) {
-    const parent = path.length === 1 ? draft.contents : data(path.slice(0, -1), true);
-    const next = value !== null && typeof value === 'object' ? draft.createNode(value) : value;
-    if (isMap(parent)) parent.set(draft.createNode(path.at(-1)), next);
-    else draft.setIn(path, next);
-  }
+  const write = (path, value) => writeValue(draft, path, value);
 
   function set(path, value, rerender = false) {
     update(() => {
       write(path, value);
-      if (!rerender) refreshRemoveAction(path);
+      if (!rerender) {
+        refreshRemoveAction(path);
+        if (path[0] === 'channels' && path.length === 3 && path[2] === 'name') {
+          const caption = content.querySelector('.channel-settings-heading h3');
+          const node = Array.from(content.querySelectorAll('[data-channel]')).find((item) => item.dataset.channel === path[1]);
+          if (caption) caption.textContent = value || path[1];
+          const text = node && Array.from(node.childNodes).find((child) => child.nodeType === Node.TEXT_NODE);
+          if (text) text.textContent = value || path[1];
+        }
+      }
     }, rerender);
   }
 
   function chooseItem(path, key) {
+    if (path.length === 1 && path[0] === 'channels') {
+      selectedChannel = key;
+      return;
+    }
     focusTarget = JSON.stringify([...path, key]);
     opened.set(focusTarget, true);
   }
@@ -114,8 +130,17 @@ export function createForm(navigation, content, onChange, onError) {
     const entries = data(path, true)?.toJSON() ?? {};
     const key = nextKey(entries, template?.[2] ?? recordNames[last]?.[1] ?? 'item');
     const value = starter(schema.additionalProperties);
-    if (template) Object.assign(value, { type: template[0], name: template[3] });
-    else if (newRecordNames[last] && Object.hasOwn(value, 'name')) value.name = newRecordNames[last];
+    if (template) {
+      Object.assign(value, { type: template[0], name: template[3] });
+      const selected = entries[selectedChannel];
+      if (value.type !== 'category') {
+        const parent = selected?.type === 'category' ? selectedChannel : selected?.parent;
+        if (entries[parent]?.type === 'category') {
+          value.parent = parent;
+          collapsedChannels.delete(parent);
+        }
+      }
+    } else if (newRecordNames[last]) value.name = newRecordNames[last];
     if (value.name && last !== 'webhooks') {
       const usedNames = new Set(Object.values(entries).map((entry) => entry?.name));
       const name = value.name;
@@ -158,6 +183,18 @@ export function createForm(navigation, content, onChange, onError) {
       return;
     }
     const record = recordNames[last];
+    if (map && last === 'roles' && Object.keys(root['virtual-roles'] ?? {}).length) {
+      const row = element('div', 'creation-bar');
+      const select = singleChoice('Шаблон новой роли', referenceChoices(root, 'virtual-roles'), '', () => {}, { placeholder: 'Выбрать шаблон' });
+      const add = button('Создать из шаблона', () => {
+        if (!select.value) return;
+        const key = nextKey(data(path, true)?.toJSON() ?? {}, select.value);
+        chooseItem(path, key);
+        set([...path, key], { template: select.value }, true);
+      }, 'layers');
+      row.append(select, add);
+      target.append(row);
+    }
     target.append(button(map && record ? `Добавить ${record[0]}` : 'Добавить элемент', () => {
       if (map) addRecord(path, schema);
       else {
@@ -192,38 +229,6 @@ export function createForm(navigation, content, onChange, onError) {
     }));
   }
 
-  function renameReferences(kind, before, after) {
-    const compatible = {
-      channels: ['channels-and-tags', 'categories'],
-      roles: ['roles'], 'virtual-roles': ['virtual-roles'], webhooks: ['webhooks'], emojis: ['emojis'],
-    };
-    if (!compatible[kind]) return;
-    const source = kind === 'emojis' ? `@emoji:${before}` : before;
-    const replacement = kind === 'emojis' ? `@emoji:${after}` : after;
-    function inspect(input, value, path) {
-      const schema = base(dereference(input));
-      if (value === source && compatible[kind].includes(reference(input) ?? reference(schema))) {
-        draft.setIn(path, replacement);
-      } else if (schemaOptions(schema)) {
-        const variant = schemaOptions(schema).find((option) => matches(option, value));
-        if (variant) inspect(variant, value, path);
-      } else if (object(value)) {
-        for (const [key, item] of Object.entries(value)) {
-          const child = schema.properties?.[key] ?? schema.additionalProperties;
-          if (child && typeof child === 'object') inspect(child, item, [...path, key]);
-        }
-        if (kind === 'roles' && path.at(-1) === 'overwrites') {
-          const map = data(path, true);
-          const pair = isMap(map) && map.items.find((entry) => isScalar(entry.key) && entry.key.value === before);
-          if (pair && !map.has(after)) pair.key.value = after;
-        }
-      } else if (Array.isArray(value) && schema.items) {
-        value.forEach((item, index) => inspect(schema.items, item, [...path, index]));
-      }
-    }
-    inspect(models.Config, draft.toJS({ maxAliasCount: 0 }), []);
-  }
-
   function keyControl(path, key, target) {
     const label = element('label', 'key-control');
     const input = element('input');
@@ -237,24 +242,14 @@ export function createForm(navigation, content, onChange, onError) {
     input.addEventListener('change', () => {
       const value = input.value.trim();
       if (value === key) return;
-      const map = data(path, true);
-      if (!allowedKey(value, path.at(-1)) || map.has(value)) {
+      try {
+        renameRecord(draft, models, schemaTools, path, key, value);
+        chooseItem(path, value);
+        changed(true);
+      } catch (error) {
         input.value = key;
-        onError('Ключ уже используется или содержит недопустимые символы.');
-        return;
+        onError(error.message);
       }
-      const pair = map.items.find((entry) => isScalar(entry.key) && entry.key.value === key);
-      if (!pair) {
-        input.value = key;
-        onError('Задайте строковый ключ в режиме YAML.');
-        return;
-      }
-      focusTarget = JSON.stringify([...path, value]);
-      opened.set(focusTarget, true);
-      update(() => {
-        pair.key.value = value;
-        if (path.length === 1) renameReferences(path[0], key, value);
-      }, true);
     });
   }
 
@@ -303,37 +298,37 @@ export function createForm(navigation, content, onChange, onError) {
     return variant.title ?? `Вариант ${index + 1}`;
   }
 
-  function listChecks(target, schema, path, value, label) {
-    const group = element('div', 'choice-group');
-    group.setAttribute('role', 'group');
-    group.setAttribute('aria-label', label);
-    if (schema.items.enum.length > 12) {
-      const search = element('input', 'choice-search');
-      search.type = 'search';
-      search.placeholder = 'Найти разрешение';
-      search.setAttribute('aria-label', 'Найти разрешение');
-      search.addEventListener('input', () => {
-        const query = search.value.toLowerCase();
-        for (const option of group.children) option.hidden = !option.textContent.toLowerCase().includes(query);
-      });
-      target.append(search);
+  function setArrayChoice(path, value, checked) {
+    const current = data(path, true);
+    if (!current) set(path, [value]);
+    else if (checked) update(() => current.add(draft.createNode(value)));
+    else update(() => {
+      for (let index = current.items.length - 1; index >= 0; index--) {
+        if (current.items[index]?.value === value) current.delete(index);
+      }
+    });
+  }
+
+  function editPermissions(target, schema, path, value, label) {
+    const owner = data(path.slice(0, -1), true);
+    const selected = isMap(owner) ? owner.get('template') : undefined;
+    let inherited;
+    if (selected) {
+      try {
+        inherited = roleResolver.template(selected).permissions;
+      } catch (error) {
+        target.append(element('p', 'field-hint', error.message));
+      }
     }
-    for (const choice of schema.items.enum) {
-      const item = element('label', 'option-checkbox');
-      const input = element('input');
-      input.type = 'checkbox';
-      input.checked = value?.includes(choice) ?? false;
-      input.addEventListener('change', () => {
-        const current = data(path, true);
-        const index = current?.items.findIndex((entry) => entry?.value === choice) ?? -1;
-        if (!current) set(path, [choice]);
-        else if (input.checked && index === -1) update(() => current.add(draft.createNode(choice)));
-        else if (!input.checked && index !== -1) update(() => draft.deleteIn([...path, index]));
+    target.append(permissionRows(label, schema['x-editor-permissions'], value ?? {}, (key, state) => {
+      if (state === undefined) update(() => {
+        draft.deleteIn([...path, key]);
+        if (!data(path, true).items.length) draft.deleteIn(path);
+        refreshRemoveAction(path);
       });
-      item.append(input, document.createTextNode(choiceLabel(path.at(-1), choice)));
-      group.append(item);
-    }
-    target.append(group);
+      else if (!draft.hasIn(path)) set(path, { [key]: state });
+      else set([...path, key], state);
+    }, inherited));
   }
 
   function inputControl(target, schema, path, value, label) {
@@ -439,6 +434,20 @@ export function createForm(navigation, content, onChange, onError) {
         .filter((option) => option.value.startsWith('@') && value.includes(option.value));
       options.push(...existingTags);
     }
+    if (kind === 'virtual-roles' && path[0] === 'virtual-roles') {
+      for (let index = options.length - 1; index >= 0; index--) {
+        let candidate = options[index].value;
+        const seen = new Set();
+        while (candidate && !seen.has(candidate)) {
+          if (candidate === path[1]) {
+            options.splice(index, 1);
+            break;
+          }
+          seen.add(candidate);
+          candidate = root['virtual-roles']?.[candidate]?.template;
+        }
+      }
+    }
     if (kind === 'emojis') {
       options.push(...['✅', '👋', '📌', '⭐', '🎉', '📢', '💬', '📚'].map((value) => ({ value, label: value })));
       options.push({ value: '__custom__', label: 'Другой эмодзи' });
@@ -462,16 +471,8 @@ export function createForm(navigation, content, onChange, onError) {
     }
     if (array) {
       const selected = Array.isArray(value) ? value.filter((key) => typeof key === 'string') : [];
-      target.append(checkboxMenu(label, options, selected, (key, checked) => {
-        const arrayNode = data(path, true);
-        if (!arrayNode) set(path, [key]);
-        else if (checked) update(() => arrayNode.add(draft.createNode(key)));
-        else update(() => {
-          for (let index = arrayNode.items.length - 1; index >= 0; index--) {
-            if (arrayNode.items[index]?.value === key) arrayNode.delete(index);
-          }
-        });
-      }, { maximum: input.maxItems }));
+      target.append(checkboxMenu(label, options, selected, (key, checked) => setArrayChoice(path, key, checked),
+        { maximum: input.maxItems }));
     } else {
       target.append(singleChoice(label, options, value, (key) => {
         if (key) set(path, key, true);
@@ -488,7 +489,9 @@ export function createForm(navigation, content, onChange, onError) {
   function control(target, input, source, path, value, label) {
     const schema = base(dereference(input));
     const variants = schemaOptions(schema);
-    if (reference(source)) {
+    if (source['x-editor-permissions']) {
+      editPermissions(target, source, path, value, label);
+    } else if (reference(source)) {
       referenceControl(target, source, path, value, label);
     } else if (schema.type === 'array' && schema.items && reference(schema.items)) {
       referenceControl(target, schema, path, value, label, true);
@@ -521,11 +524,22 @@ export function createForm(navigation, content, onChange, onError) {
           const visibleFor = property['x-editor-visible-for'];
           if (visibleFor && !visibleFor.includes(value?.type)) continue;
         }
-        fields.append(field(property, [...path, key], value?.[key], labels[key] ?? key, schema.required?.includes(key)));
+        let inherited;
+        if ((['roles', 'virtual-roles'].includes(path[0]) && path.length === 2 || path[0] === 'everyone')
+          && key !== 'template' && key !== 'permissions' && value?.[key] === undefined && value?.template) {
+          try {
+            inherited = roleResolver.template(value.template)[key];
+          } catch {
+            // The permissions control reports an invalid template reference.
+          }
+        }
+        fields.append(field(property, [...path, key], value?.[key], labels[key] ?? key, schema.required?.includes(key), inherited));
       }
       target.append(fields);
     } else if (schema.type === 'array' && schema.items?.enum && (value === undefined || Array.isArray(value))) {
-      listChecks(target, schema, path, value, label);
+      const options = schema.items.enum.map((key) => ({ value: key, label: choiceLabel(path.at(-1), key) }));
+      target.append(checkboxMenu(label, options, value ?? [], (key, checked) => setArrayChoice(path, key, checked),
+        { maximum: schema.maxItems }));
     } else if (schema.type === 'array' || schema.type === 'object') {
       collection(target, schema, path, value);
     } else {
@@ -533,44 +547,92 @@ export function createForm(navigation, content, onChange, onError) {
     }
   }
 
-  function field(input, path, value, label, required) {
+  function field(input, path, value, label, required, inherited) {
     const schema = base(dereference(input));
     const variants = schemaOptions(schema);
-    const structured = schema.type === 'object' || (schema.type === 'array' && !schema.items.enum && !reference(schema.items))
-      || (variants && !reference(input) && variants.every((variant) => dereference(variant).type === 'object'));
-    const heading = element('div', 'field-title', label);
-    const wrapper = element('div', structured ? 'form-field wide' : 'form-field');
-    if (required) heading.append(element('span', 'required-mark', ' *'));
-    wrapper.append(heading);
+    const permissions = Boolean(input['x-editor-permissions']);
+    const structured = !permissions && (schema.type === 'object'
+      || (schema.type === 'array' && !schema.items.enum && !reference(schema.items))
+      || (variants && !reference(input) && variants.every((variant) => dereference(variant).type === 'object')));
+    const heading = element('div', 'field-heading');
+    const title = element('div', 'field-title', label);
+    const wrapper = element('div', structured || permissions ? 'form-field wide' : 'form-field');
+    const controls = element('div', 'field-control');
+    if (required) title.append(element('span', 'required-mark', ' *'));
+    heading.append(title);
+    wrapper.append(heading, controls);
+    if (inherited !== undefined) {
+      const text = typeof inherited === 'boolean' ? inherited ? 'Да' : 'Нет' : inherited;
+      controls.append(element('span', 'inherited-setting', `Из шаблона: ${text}`));
+    }
     const reset = () => set(path, starter(input), true);
     if (input.description) {
       const help = element('details', 'field-help');
       help.append(element('summary', '', 'Что это?'), element('p', '', input.description));
-      wrapper.append(help);
+      heading.append(help);
     }
     if (value === null) {
-      wrapper.append(element('span', 'null-label', 'Значение очищено'), button('Задать', reset, 'plus', 'quiet'));
+      controls.append(element('span', 'null-label', 'Значение очищено'), button('Задать', reset, 'plus', 'quiet'));
     } else if (path.at(-1) === 'overwrites' && value === undefined) {
-      overwriteMenu(wrapper, schema, path, value);
+      overwriteMenu(controls, schema, path, value);
     } else if (structured && value === undefined) {
-      if (path.at(-1) === 'static') wrapper.append(button('Добавить пост', () => addRecord(path, schema), 'plus', 'quiet'));
-      else wrapper.append(button('Настроить', reset, 'plus', 'quiet'));
+      if (path.at(-1) === 'static') controls.append(button('Добавить пост', () => addRecord(path, schema), 'plus', 'quiet'));
+      else controls.append(button('Настроить', reset, 'plus', 'quiet'));
     } else if (schema.type === 'object' && schema.properties && !object(value)
       || (!structured && value !== undefined && !matches(schema, value))) {
-      wrapper.append(element('p', 'field-hint', 'Тип значения отличается от схемы.'), button('Заменить', reset));
+      controls.append(element('p', 'field-hint', 'Тип значения отличается от схемы.'), button('Заменить', reset));
     } else if (structured) {
-      wrapper.append(details(path, 'Настройки', (body) => control(body, input, input, path, value, label)));
+      controls.append(details(path, 'Настройки', (body) => control(body, input, input, path, value, label)));
     } else {
-      control(wrapper, input, input, path, value, label);
+      control(controls, input, input, path, value, label);
     }
     rowActions(wrapper, path, input, value, required);
     return wrapper;
+  }
+
+  function renderChannels(body, schema, channels) {
+    const layout = element('div', 'channel-workspace');
+    const sidebar = element('div', 'channel-sidebar');
+    const editor = element('section', 'channel-settings');
+    if (!selectedChannel || !Object.hasOwn(channels, selectedChannel)) selectedChannel = Object.keys(channels)[0];
+    sidebar.append(channelTree(channels, selectedChannel, collapsedChannels, (key) => {
+      selectedChannel = key;
+      render();
+      Array.from(content.querySelectorAll('[data-channel]')).find((node) => node.dataset.channel === key)?.focus();
+    }));
+    addItem(sidebar, ['channels'], schema, true);
+    const spec = channels[selectedChannel];
+    if (selectedChannel && object(spec)) {
+      const title = element('div', 'channel-settings-heading');
+      title.append(element('h3', '', spec.name || selectedChannel));
+      keyControl(['channels'], selectedChannel, title);
+      editor.append(title);
+      const path = ['channels', selectedChannel];
+      const item = dereference(schema.additionalProperties);
+      control(editor, item, item, path, spec, spec.name || selectedChannel);
+      editor.append(button('Убрать из конфига', () => update(() => {
+        draft.deleteIn(path);
+        if (spec.type === 'category') {
+          for (const [key, channel] of Object.entries(channels)) {
+            if (channel?.parent === path[1]) draft.deleteIn(['channels', key, 'parent']);
+          }
+        }
+      }, true), 'trash', 'quiet danger'));
+    } else if (selectedChannel) {
+      editor.append(element('p', 'field-hint', 'Тип значения отличается от схемы.'),
+        button('Заменить', () => set(['channels', selectedChannel], { type: 'text', name: selectedChannel }, true)));
+    } else {
+      editor.append(element('p', 'field-hint', 'Добавьте канал или категорию, чтобы настроить их.'));
+    }
+    layout.append(sidebar, editor);
+    body.append(layout);
   }
 
   function render() {
     if (!draft || !models) return;
     for (const detail of content.querySelectorAll('details[data-form-path]')) opened.set(detail.dataset.formPath, detail.open);
     root = draft.toJS({ maxAliasCount: 0 }) ?? {};
+    roleResolver = createRoleResolver(root['virtual-roles']);
     const properties = models.Config.properties;
     if (!Object.hasOwn(properties, active)) active = 'version';
     const sections = groups.flatMap(([, sections]) => sections);
@@ -613,7 +675,9 @@ export function createForm(navigation, content, onChange, onError) {
         voice: { name: 'Голосовой', type: 'voice', parent: 'community' },
       }, true), 'layers', 'primary'));
     }
-    if (value === undefined && active !== 'version' && active !== 'auto-role') {
+    if (active === 'channels' && (value === undefined || object(value))) {
+      renderChannels(body, schema, value ?? {});
+    } else if (value === undefined && active !== 'version' && active !== 'auto-role') {
       body.classList.add('category-empty');
       body.append(element('p', '', 'Раздел пока не добавлен'));
       body.append(button('Добавить раздел', () => {
@@ -640,15 +704,13 @@ export function createForm(navigation, content, onChange, onError) {
 
   return {
     load(text, nextModels) {
-      const parsed = parseDocument(text, { version: '1.2', schema: 'core' });
-      if (parsed.errors.length) throw parsed.errors[0];
-      if (!isMap(parsed.contents)) throw new Error('В начале YAML должен быть объект с параметрами конфигурации.');
-      parsed.toJS({ maxAliasCount: 0 });
       models = nextModels;
       schemaTools = createSchema(models);
-      draft = parsed;
+      draft = openDocument(text);
       opened = new Map();
       openMenus.clear();
+      collapsedChannels.clear();
+      selectedChannel = undefined;
       dirty = false;
       render();
     },

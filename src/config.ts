@@ -1,6 +1,13 @@
-import { Locale, PermissionFlagsBits } from 'discord.js';
+import { Locale } from 'discord.js';
 import { parseDocument, stringify } from 'yaml';
 import { z } from 'zod';
+import {
+  channelKinds, childChannelTypes, slowmodeChannelTypes, staticChannelTypes, supportsChannelType,
+  voiceChannelTypes, webhookChannelTypes,
+} from './channels.js';
+import type { ChannelKind } from './channels.js';
+import { createRoleResolver } from './role-resolver.js';
+import { permissionsSchema } from './roles.js';
 
 export const fileLimit = 8 * 1024 * 1024;
 const key = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/).refine(
@@ -9,35 +16,24 @@ const key = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/).refine(
 ).describe('Стабильный ключ из 1–64 латинских букв, цифр, дефисов или подчёркиваний. Первый символ — буква или цифра.');
 const roleRefSchema = key.meta({ 'x-editor-ref': 'roles' });
 const name = z.string().trim().min(1).max(100);
-const permissions = z.union([
-  z.string().regex(/^\d{1,20}$/).refine((value) => BigInt(value) <= (1n << 64n) - 1n),
-  z.array(z.enum(Object.keys(PermissionFlagsBits) as [keyof typeof PermissionFlagsBits])).max(100),
-]).describe('Список имён разрешений Discord или десятичная 64-битная маска строкой. Пустой список означает отсутствие прав.');
 const image = z.string().regex(/^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/).describe('Изображение PNG, JPEG, GIF или WebP в формате data:image/...;base64,...');
+const templateKey = key.optional().describe('Ключ виртуальной роли. Пропущенные поля берутся из шаблона.').meta({ 'x-editor-ref': 'virtual-roles' });
 const policy = z.strictObject({
-  template: key.optional().describe('Ключ виртуальной роли. Явные allow и deny по отдельности переопределяют значения шаблона.').meta({ 'x-editor-ref': 'virtual-roles' }),
-  allow: permissions.optional().describe('Разрешения для роли в этом канале. Без явного значения берутся allow или permissions из шаблона.'),
-  deny: permissions.optional().describe('Запреты для роли в этом канале. Одинаковое разрешение нельзя одновременно указать в allow и deny.'),
+  template: templateKey,
+  permissions: permissionsSchema.optional().describe('Права канала по именам Discord. −1 запрещает, 0 снимает переопределение, 1 разрешает. Пропущенные права берутся из выбранного шаблона.'),
 });
 const role = z.strictObject({
-  name: name.describe('Название роли в Discord. При первой загрузке используется для поиска существующей роли.'),
-  template: key.optional().describe('Ключ виртуальной роли. Даёт базовые права для этой роли.').meta({ 'x-editor-ref': 'virtual-roles' }),
-  permissions: permissions.optional().describe('Права роли. Явное значение заменяет права шаблона. При пропуске используются permissions или allow шаблона.'),
+  name: name.optional().describe('Название роли. Можно унаследовать его из виртуальной роли. При первой загрузке используется для поиска существующей роли.'),
+  template: templateKey,
+  permissions: permissionsSchema.optional().describe('Права роли по именам Discord. −1 запрещает, 0 отменяет решение из шаблона, 1 разрешает. Discord хранит у серверной роли только маску разрешений.'),
   position: z.number().int().min(1).max(250).optional().describe('Позиция в иерархии Discord. Роль бота должна находиться выше настраиваемых ролей.'),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional().describe('Цвет роли в формате #RRGGBB. Заключите значение в кавычки YAML.'),
   hoist: z.boolean().optional().describe('Показывать участников с ролью отдельной группой в списке участников.'),
   mentionable: z.boolean().optional().describe('Разрешать обычным участникам упоминать эту роль.'),
 });
-export const channelTypes = { text: 0, voice: 2, category: 4, announcement: 5, stage: 13, forum: 15, media: 16 } as const;
-export type ChannelKind = keyof typeof channelTypes;
 export const channelTags = ['rules', 'moderation', 'roles', 'hello'] as const;
 type ChannelTag = typeof channelTags[number];
 const channelRef = z.union([key, z.enum(channelTags.map((tag) => '@' + tag as `@${ChannelTag}`))]).describe('Ключ из channels или ссылка по тегу @rules, @moderation, @roles или @hello. Значения с @ заключаются в кавычки YAML.').meta({ 'x-editor-ref': 'channels-and-tags' });
-const webhookChannelTypes = ['text', 'announcement', 'forum', 'media'] as const;
-const staticChannelTypes = ['text', 'announcement'] as const;
-const voiceChannelTypes = ['voice', 'stage'] as const;
-const slowmodeChannelTypes = ['text', 'voice', 'stage', 'forum', 'media'] as const;
-const childChannelTypes = ['text', 'voice', 'announcement', 'stage', 'forum', 'media'] as const;
 const systemChannelTypes = ['text'] as const;
 const afkChannelTypes = ['voice'] as const;
 const systemFlags = [
@@ -53,7 +49,7 @@ const staticPost = z.strictObject({
 });
 const channel = z.strictObject({
   name: name.describe('Имя канала или категории в Discord. При первой загрузке помогает найти существующий объект.'),
-  type: z.enum(['text', 'voice', 'category', 'announcement', 'stage', 'forum', 'media']).describe('Тип канала. announcement, stage, forum и media могут требовать возможности сообщества и доступность функции на сервере.'),
+  type: z.enum(channelKinds).describe('Тип канала. announcement, stage, forum и media могут требовать возможности сообщества и доступность функции на сервере.'),
   parent: key.optional().describe('Ключ родительской категории из channels. Пропуск размещает канал вне категории. Для самих категорий поле недоступно.').meta({ 'x-editor-ref': 'categories', 'x-editor-visible-for': childChannelTypes }),
   position: z.number().int().min(0).max(500).optional().describe('Позиция в списке каналов Discord.'),
   topic: z.string().max(4096).nullable().optional().describe('Тема канала. Для text и announcement до 1024 символов, для forum и media до 4096. null очищает тему.').meta({ 'x-editor-visible-for': webhookChannelTypes }),
@@ -173,11 +169,7 @@ const sound = z.strictObject({
 export const configSchema = z.strictObject({
   version: z.literal(1).describe('Версия формата конфигурации. Поддерживается 1.'),
   guild: guild.optional().describe('Профиль, системные каналы, уведомления, безопасность и функции сервера. Указанные поля применяются к серверу.'),
-  'virtual-roles': z.record(key, z.strictObject({
-    permissions: permissions.optional().describe('Базовые права для ролей, которые используют этот шаблон.'),
-    allow: permissions.optional().describe('Разрешения при применении шаблона к каналу. Также служат запасным значением для permissions роли.'),
-    deny: permissions.optional().describe('Запреты при применении шаблона к каналу.'),
-  })).optional().describe('Переиспользуемые шаблоны прав по ключам. Сами по себе роли в Discord не создают.'),
+  'virtual-roles': z.record(key, role).optional().describe('Шаблоны с теми же настройками, что и у серверных ролей. Discord не создаёт их как отдельные роли.'),
   everyone: role.omit({ name: true, position: true, color: true, hoist: true, mentionable: true }).optional().describe('Настройка разрешений встроенной роли @everyone через перечисление прав или виртуальную роль.'),
   roles: z.record(key, role).optional().describe('Настраиваемые роли по стабильным ключам. Эти ключи используются в ссылках внутри YAML.'),
   channels: z.record(key, channel).optional().describe('Каналы и категории по стабильным ключам. Сохраняйте ключ при переименовании ранее настроенного канала.'),
@@ -203,22 +195,6 @@ export const configSchema = z.strictObject({
 }).describe('Формат YAML для /builder apply. Обязательное поле — version. Пропущенные разделы сохраняют текущие настройки. Суммарный лимит конфигурации и Markdown-вложений — 8 МБ.');
 export type Config = z.infer<typeof configSchema>;
 export type ChannelConfig = z.infer<typeof channel>;
-export type Policy = z.infer<typeof policy>;
-export type Permissions = z.infer<typeof permissions>;
-
-export function permissionBits(value?: Permissions): bigint {
-  if (typeof value === 'string') return BigInt(value);
-  return value?.reduce((bits, flag) => bits | PermissionFlagsBits[flag], 0n) ?? 0n;
-}
-
-export function overwriteBits(value: Policy, config: Config) {
-  const template = value.template ? config['virtual-roles']?.[value.template] : undefined;
-  const allow = permissionBits(value.allow ?? template?.allow ?? template?.permissions);
-  const deny = permissionBits(value.deny ?? template?.deny);
-  if (allow & deny) throw new Error('В разрешениях канала пересекаются allow и deny.');
-  return { allow: allow.toString(), deny: deny.toString() };
-}
-
 export function resolveChannel(ref: string, config: Config): string {
   if (!ref.startsWith('@')) return ref;
   const match = Object.entries(config.channels ?? {}).find(([, value]) => value.tag === ref.slice(1));
@@ -253,9 +229,12 @@ export function materializeConfig(config: Config, markdown: ReadonlyMap<string, 
     if (!channel || (types && !types.includes(channel.type))) throw new Error(`Канал «${ref}» отсутствует или имеет неподходящий тип.`);
     return id;
   };
-  const templateRef = (ref?: string) => {
-    if (ref && !Object.hasOwn(config['virtual-roles'] ?? {}, ref)) throw new Error(`Не объявлена виртуальная роль «${ref}».`);
-  };
+  const roles = createRoleResolver(config['virtual-roles']);
+  for (const ref of Object.keys(config['virtual-roles'] ?? {})) roles.template(ref);
+  for (const [id, role] of Object.entries(config.roles ?? {})) {
+    if (!roles.merge(role).name) throw new Error(`Укажите название для роли «${id}» или выберите шаблон с названием.`);
+  }
+  if (config.everyone) roles.merge(config.everyone);
   const tags = new Set<string>();
   const channelSpecs = Object.entries(config.channels ?? {});
   for (const [id, entry] of channelSpecs) {
@@ -265,18 +244,17 @@ export function materializeConfig(config: Config, markdown: ReadonlyMap<string, 
     if (entry.type === 'category' && (entry.parent || entry['on-change'] === 'recreate')) {
       throw new Error(`Категория «${id}» поддерживает только reconfig и не может иметь родительскую категорию.`);
     }
-    const textual = (webhookChannelTypes as readonly ChannelKind[]).includes(entry.type);
-    const ordinaryText = (staticChannelTypes as readonly ChannelKind[]).includes(entry.type);
-    const slowmode = (slowmodeChannelTypes as readonly ChannelKind[]).includes(entry.type);
-    const voice = (voiceChannelTypes as readonly ChannelKind[]).includes(entry.type);
+    const textual = supportsChannelType(webhookChannelTypes, entry.type);
+    const ordinaryText = supportsChannelType(staticChannelTypes, entry.type);
+    const slowmode = supportsChannelType(slowmodeChannelTypes, entry.type);
+    const voice = supportsChannelType(voiceChannelTypes, entry.type);
     if ((!textual && entry.topic !== undefined) || (ordinaryText && (entry.topic?.length ?? 0) > 1024)
         || (!slowmode && entry.slowmode !== undefined) || (!voice && (entry.bitrate !== undefined || entry['user-limit'] !== undefined))) {
       throw new Error(`Канал «${id}» содержит поля, несовместимые с его типом.`);
     }
     for (const [ref, policy] of Object.entries(entry.overwrites ?? {})) {
       if (ref !== '@everyone') roleRef(ref);
-      templateRef(policy.template);
-      overwriteBits(policy, config);
+      roles.merge(policy);
     }
     if (entry.static && !ordinaryText) throw new Error(`Для статического канала «${id}» требуется тип text или announcement.`);
     for (const post of Object.values(entry.static ?? {})) {
@@ -294,8 +272,6 @@ export function materializeConfig(config: Config, markdown: ReadonlyMap<string, 
     }
   }
   for (const webhook of Object.values(config.webhooks ?? {})) declaredChannel(webhook.channel, webhookChannelTypes);
-  templateRef(config.everyone?.template);
-  for (const entry of Object.values(config.roles ?? {})) templateRef(entry.template);
   if (config['auto-role']) {
     roleRef(config['auto-role']);
     if (memberIntent === false) throw new Error('Для auto-role включите Server Members Intent в Discord и задайте DISCORD_MEMBER_INTENT=true.');

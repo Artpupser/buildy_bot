@@ -1,6 +1,6 @@
 import { GuildFeature, RESTJSONErrorCodes, Routes } from 'discord.js';
 import type { Guild, GuildMember } from 'discord.js';
-import { materializeConfig, parseConfig, serializeConfig } from './config.js';
+import { configSchema, materializeConfig, parseConfig, serializeConfig } from './config.js';
 import type { Config } from './config.js';
 import { exportLive } from './export.js';
 import { applyExpressions } from './expressions.js';
@@ -36,7 +36,9 @@ export class Builder {
     return this.#store.run(guild.id, async (ledger) => {
       const config = ledger.data.desired;
       if (!config) throw new Error('Для этого сервера ещё нет сохранённой конфигурации.');
-      return this.#reconcile(guild, materializeConfig(config, new Map(), this.memberIntent), ledger, recreate);
+      const parsed = configSchema.safeParse(config);
+      if (!parsed.success) throw new Error('Сохранённый YAML использует старый формат. Загрузите конфигурацию с разрешениями −1, 0 и 1.');
+      return this.#reconcile(guild, materializeConfig(parsed.data, new Map(), this.memberIntent), ledger, recreate);
     });
   }
 

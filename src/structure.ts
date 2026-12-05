@@ -1,8 +1,13 @@
 import { isDeepStrictEqual } from 'node:util';
 import { PermissionFlagsBits, Routes } from 'discord.js';
 import type { APIRole, Guild } from 'discord.js';
-import { guildChannelFields, channelTypes, overwriteBits, permissionBits, resolveChannel } from './config.js';
-import type { ChannelConfig, ChannelKind, Config } from './config.js';
+import { guildChannelFields, resolveChannel } from './config.js';
+import type { ChannelConfig, Config } from './config.js';
+import { channelKinds, channelTypes, supportsChannelType, webhookChannelTypes } from './channels.js';
+import type { ChannelKind } from './channels.js';
+import { createRoleResolver } from './role-resolver.js';
+import { permissionMasks } from './roles.js';
+import type { Permissions } from './roles.js';
 import type { Ledger } from './state.js';
 
 export const auditReason = 'Builder Discord Bot: YAML configuration';
@@ -32,7 +37,7 @@ export interface ChannelRow {
 }
 
 export function supportedKind(type: number): ChannelKind | undefined {
-  return (Object.keys(channelTypes) as ChannelKind[]).find((key) => channelTypes[key] === type);
+  return channelKinds.find((key) => channelTypes[key] === type);
 }
 
 export async function fetchStructure(guild: Guild) {
@@ -53,30 +58,29 @@ export function lookupId(ledger: Ledger, kind: 'roles' | 'channels' | 'emojis', 
 export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, roles: APIRole[]) {
   const rest = guild.client.rest;
   const route = Routes.guildRoles(guild.id);
+  const resolver = createRoleResolver(config['virtual-roles']);
+  const desired = Object.entries(config.roles ?? {}).map(([key, spec]) => [key, resolver.merge(spec)] as const);
   if (config.everyone) {
-    const role = config.everyone;
-    const template = role.template ? config['virtual-roles']?.[role.template] : undefined;
-    const permissions = role.permissions ?? template?.permissions ?? template?.allow;
+    const { permissions } = resolver.merge(config.everyone);
     if (permissions !== undefined) {
       const current = roles.find((entry) => entry.id === guild.id);
-      const value = permissionBits(permissions).toString();
+      const value = permissionMasks(permissions).allow;
       if (current?.permissions !== value) {
         await rest.patch(Routes.guildRole(guild.id, guild.id), { body: { permissions: value }, reason: auditReason });
       }
     }
   }
-  for (const [key, entry] of Object.entries(config.roles ?? {})) {
+  for (const [key, entry] of desired) {
     const current = ledger.find('roles', key, roles.filter((role) => !role.managed && role.id !== guild.id),
       (role) => role.id, (role) => role.name === entry.name);
-    const template = entry.template ? config['virtual-roles']?.[entry.template] : undefined;
-    const permissions = entry.permissions ?? template?.permissions ?? template?.allow;
+    const { permissions } = entry;
     const primaryColor = entry.color === undefined ? undefined : Number.parseInt(entry.color.slice(1), 16);
     const colors = primaryColor === undefined ? undefined : {
       primary_color: primaryColor, secondary_color: current?.colors?.secondary_color ?? null,
       tertiary_color: current?.colors?.tertiary_color ?? null,
     };
     const body = {
-      name: entry.name, permissions: permissions === undefined ? undefined : permissionBits(permissions).toString(),
+      name: entry.name, permissions: permissions === undefined ? undefined : permissionMasks(permissions).allow,
       colors, hoist: entry.hoist, mentionable: entry.mentionable,
     };
     let role = current;
@@ -91,7 +95,7 @@ export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, r
     }
     await ledger.bind('roles', key, role.id);
   }
-  const positions = Object.entries(config.roles ?? {}).flatMap(([key, spec]) => {
+  const positions = desired.flatMap(([key, spec]) => {
     const id = lookupId(ledger, 'roles', key);
     const current = roles.find((role) => role.id === id);
     return spec.position !== undefined && current?.position !== spec.position ? [{ id, position: spec.position }] : [];
@@ -100,10 +104,10 @@ export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, r
 }
 
 function normalizedName(name: string, type: ChannelKind) {
-  return ['text', 'announcement', 'forum', 'media'].includes(type) ? name.toLowerCase().replace(/\s+/gu, '-') : name;
+  return supportsChannelType(webhookChannelTypes, type) ? name.toLowerCase().replace(/\s+/gu, '-') : name;
 }
 
-function channelOverwrites(guildId: string, config: Config, entry: ChannelConfig, ledger: Ledger,
+function channelOverwrites(guildId: string, resolver: ReturnType<typeof createRoleResolver<Permissions>>, entry: ChannelConfig, ledger: Ledger,
   base: Overwrite[], managedRoles: Set<string>): Overwrite[] | undefined {
   if (entry.overwrites === undefined && entry.static === undefined) return undefined;
   const overwrites = new Map(base
@@ -111,7 +115,7 @@ function channelOverwrites(guildId: string, config: Config, entry: ChannelConfig
     .map((overwrite) => [overwrite.id, overwrite]));
   for (const [key, policy] of Object.entries(entry.overwrites ?? {})) {
     const id = key === '@everyone' ? guildId : lookupId(ledger, 'roles', key);
-    overwrites.set(id, { id, type: 0, ...overwriteBits(policy, config) });
+    overwrites.set(id, { id, type: 0, ...permissionMasks(resolver.merge(policy).permissions) });
   }
   if (entry.static !== undefined) {
     if (!overwrites.has(guildId)) overwrites.set(guildId, { id: guildId, type: 0, allow: '0', deny: '0' });
@@ -139,6 +143,7 @@ export async function applyChannels(guild: Guild, config: Config, ledger: Ledger
     const id = currentGuildChannels[field];
     return id && config.guild?.[field] === undefined ? [id] : [];
   });
+  const resolver = createRoleResolver(config['virtual-roles']);
   for (const [key, entry] of entries) {
     const parentId = entry.parent ? lookupId(ledger, 'channels', entry.parent) : null;
     const name = normalizedName(entry.name, entry.type);
@@ -152,7 +157,7 @@ export async function applyChannels(guild: Guild, config: Config, ledger: Ledger
         (channel) => (channel.type === 4) === (type === 4) && named(channel));
     const category = parentId ? channels.find((item) => item.id === parentId) : undefined;
     const base = current?.permission_overwrites ?? category?.permission_overwrites ?? [];
-    const overwrites = channelOverwrites(guild.id, config, entry, ledger, base, managedRoles);
+    const overwrites = channelOverwrites(guild.id, resolver, entry, ledger, base, managedRoles);
     const body = {
       name: entry.name, type, parent_id: entry.type === 'category' ? undefined : parentId,
       topic: entry.topic, nsfw: entry.nsfw, rate_limit_per_user: entry.slowmode,

@@ -86,7 +86,9 @@ const files = [
   ['/form.js', 'form.js', mime.js],
   ['/form-layout.js', 'form-layout.js', mime.js],
   ['/form-controls.js', 'form-controls.js', mime.js],
+  ['/channel-tree.js', 'channel-tree.js', mime.js],
   ['/form-schema.js', 'form-schema.js', mime.js],
+  ['/form-document.js', 'form-document.js', mime.js],
   ['/icons.js', 'icons.js', mime.js],
   ['/reference', 'reference.html', mime.html],
   ['/reference.js', 'reference.js', mime.js],
@@ -103,6 +105,7 @@ await Promise.all(modules.filter((entry) => entry.isFile() && entry.name.endsWit
   const route = relative(yamlBrowser, file).split(sep).join('/');
   assets.set(`/assets/yaml/${route}`, { type: mime.js, body: await readFile(file) });
 }));
+assets.set('/assets/role-resolver.js', { type: mime.js, body: await readFile(new URL('./role-resolver.js', import.meta.url)) });
 const scalar = new URL('./browser/standalone.js', import.meta.resolve('@scalar/api-reference'));
 assets.set('/scalar.js', { type: mime.js, body: await readFile(scalar) });
 assets.set('/openapi.json', { type: mime.json, body: JSON.stringify(openApiDocument()) });
