@@ -7,6 +7,7 @@ const key = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/).refine(
   (value) => !['constructor', 'prototype', '__proto__'].includes(value),
   'Reserved key',
 ).describe('Стабильный ключ из 1–64 латинских букв, цифр, дефисов или подчёркиваний. Первый символ — буква или цифра.');
+const roleRefSchema = key.meta({ 'x-editor-ref': 'roles' });
 const name = z.string().trim().min(1).max(100);
 const permissions = z.union([
   z.string().regex(/^\d{1,20}$/).refine((value) => BigInt(value) <= (1n << 64n) - 1n),
@@ -14,13 +15,13 @@ const permissions = z.union([
 ]).describe('Список имён разрешений Discord или десятичная 64-битная маска строкой. Пустой список означает отсутствие прав.');
 const image = z.string().regex(/^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/).describe('Изображение PNG, JPEG, GIF или WebP в формате data:image/...;base64,...');
 const policy = z.strictObject({
-  template: key.optional().describe('Ключ виртуальной роли. Явные allow и deny по отдельности переопределяют значения шаблона.'),
+  template: key.optional().describe('Ключ виртуальной роли. Явные allow и deny по отдельности переопределяют значения шаблона.').meta({ 'x-editor-ref': 'virtual-roles' }),
   allow: permissions.optional().describe('Разрешения для роли в этом канале. Без явного значения берутся allow или permissions из шаблона.'),
   deny: permissions.optional().describe('Запреты для роли в этом канале. Одинаковое разрешение нельзя одновременно указать в allow и deny.'),
 });
 const role = z.strictObject({
   name: name.describe('Название роли в Discord. При первой загрузке используется для поиска существующей роли.'),
-  template: key.optional().describe('Ключ виртуальной роли. Даёт базовые права для этой роли.'),
+  template: key.optional().describe('Ключ виртуальной роли. Даёт базовые права для этой роли.').meta({ 'x-editor-ref': 'virtual-roles' }),
   permissions: permissions.optional().describe('Права роли. Явное значение заменяет права шаблона. При пропуске используются permissions или allow шаблона.'),
   position: z.number().int().min(1).max(250).optional().describe('Позиция в иерархии Discord. Роль бота должна находиться выше настраиваемых ролей.'),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional().describe('Цвет роли в формате #RRGGBB. Заключите значение в кавычки YAML.'),
@@ -31,9 +32,9 @@ export const channelTypes = { text: 0, voice: 2, category: 4, announcement: 5, s
 export type ChannelKind = keyof typeof channelTypes;
 export const channelTags = ['rules', 'moderation', 'roles', 'hello'] as const;
 type ChannelTag = typeof channelTags[number];
-const channelRef = z.union([key, z.enum(channelTags.map((tag) => '@' + tag as `@${ChannelTag}`))]).describe('Ключ из channels или ссылка по тегу @rules, @moderation, @roles или @hello. Значения с @ заключаются в кавычки YAML.');
+const channelRef = z.union([key, z.enum(channelTags.map((tag) => '@' + tag as `@${ChannelTag}`))]).describe('Ключ из channels или ссылка по тегу @rules, @moderation, @roles или @hello. Значения с @ заключаются в кавычки YAML.').meta({ 'x-editor-ref': 'channels-and-tags' });
 const staticPost = z.strictObject({
-  webhook: key.describe('Ключ входящего вебхука из webhooks. Он должен указывать на этот же канал.'),
+  webhook: key.describe('Ключ входящего вебхука из webhooks. Он должен указывать на этот же канал.').meta({ 'x-editor-ref': 'webhooks' }),
   content: z.union([
     z.strictObject({ text: z.string().min(1).max(200_000).describe('Текст публикации. Поддерживается Markdown Discord, до 200 000 символов.') }),
     z.strictObject({ markdown: z.string().regex(/^[^/\\\u0000-\u001f]{1,124}\.md$/i).describe('Точное имя вложенного файла .md. Прикрепите его при вызове /builder apply.') }),
@@ -42,7 +43,7 @@ const staticPost = z.strictObject({
 const channel = z.strictObject({
   name: name.describe('Имя канала или категории в Discord. При первой загрузке помогает найти существующий объект.'),
   type: z.enum(['text', 'voice', 'category', 'announcement', 'stage', 'forum', 'media']).describe('Тип канала. announcement, stage, forum и media могут требовать возможности сообщества и доступность функции на сервере.'),
-  parent: key.optional().describe('Ключ родительской категории из channels. Пропуск размещает канал вне категории. Для самих категорий поле недоступно.'),
+  parent: key.optional().describe('Ключ родительской категории из channels. Пропуск размещает канал вне категории. Для самих категорий поле недоступно.').meta({ 'x-editor-ref': 'categories' }),
   position: z.number().int().min(0).max(500).optional().describe('Позиция в списке каналов Discord.'),
   topic: z.string().max(4096).nullable().optional().describe('Тема канала. Для text и announcement до 1024 символов, для forum и media до 4096. null очищает тему.'),
   nsfw: z.boolean().optional().describe('Отмечать канал как предназначенный для совершеннолетних.'),
@@ -86,8 +87,8 @@ const onboardingOption = z.strictObject({
   title: z.string().min(1).max(100).describe('Название варианта ответа.'),
   description: z.string().max(100).nullable().optional().describe('Краткое пояснение варианта ответа. null очищает текст.'),
   channels: z.array(channelRef).optional().describe('Каналы, на которые Discord подпишет участника после выбора ответа.'),
-  roles: z.array(key).optional().describe('Ключи ролей из roles, назначаемых участнику при выборе ответа.'),
-  emoji: z.string().max(100).nullable().optional().describe('Эмодзи варианта. Укажите Unicode или ссылку в формате @emoji:ключ. null убирает эмодзи.'),
+  roles: z.array(roleRefSchema).optional().describe('Ключи ролей из roles, назначаемых участнику при выборе ответа.'),
+  emoji: z.string().max(100).nullable().optional().describe('Эмодзи варианта. Укажите Unicode или ссылку в формате @emoji:ключ. null убирает эмодзи.').meta({ 'x-editor-ref': 'emojis' }),
 });
 const onboarding = z.strictObject({
   enabled: z.boolean().describe('Показывать онбординг новым участникам. Discord проверяет наличие доступных участникам каналов при включении.'),
@@ -108,7 +109,7 @@ const welcome = z.strictObject({
   channels: z.array(z.strictObject({
     channel: channelRef.describe('Канал, на который ведёт ссылка с экрана приветствия.'),
     description: z.string().min(1).max(100).describe('Подпись ссылки на экране приветствия.'),
-    emoji: z.string().max(100).nullable().optional().describe('Эмодзи ссылки. Укажите Unicode или @emoji:ключ. null убирает эмодзи.'),
+    emoji: z.string().max(100).nullable().optional().describe('Эмодзи ссылки. Укажите Unicode или @emoji:ключ. null убирает эмодзи.').meta({ 'x-editor-ref': 'emojis' }),
   })).max(5).describe('До пяти рекомендуемых каналов с подписями и эмодзи.'),
 });
 const automod = z.strictObject({
@@ -139,12 +140,12 @@ const automod = z.strictObject({
     z.strictObject({ type: z.literal(4).describe('Блокировать взаимодействия участника при срабатывании правила профиля.') }),
   ])).min(1).max(3).describe('От одного до трёх действий, выполняемых при срабатывании правила.'),
   'exempt-channels': z.array(channelRef).max(50).optional().describe('Каналы, которые правило AutoMod пропускает.'),
-  'exempt-roles': z.array(key).max(20).optional().describe('Ключи ролей, к которым правило AutoMod не применяется.'),
+  'exempt-roles': z.array(roleRefSchema).max(20).optional().describe('Ключи ролей, к которым правило AutoMod не применяется.'),
 });
 const emoji = z.strictObject({
   name: z.string().regex(/^[a-zA-Z0-9_]{2,32}$/).describe('Имя пользовательского эмодзи из латинских букв, цифр или подчёркиваний.'),
   image: image.optional().describe('Изображение при создании эмодзи. Discord API не заменяет файл у существующего эмодзи.'),
-  roles: z.array(key).optional().describe('Ключи ролей, которым доступен эмодзи. Пустой список снимает ограничение.'),
+  roles: z.array(roleRefSchema).optional().describe('Ключи ролей, которым доступен эмодзи. Пустой список снимает ограничение.'),
 });
 const sticker = z.strictObject({
   name: z.string().min(2).max(30).describe('Имя стикера в Discord.'),
@@ -155,7 +156,7 @@ const sticker = z.strictObject({
 const sound = z.strictObject({
   name: z.string().min(2).max(32).describe('Имя звука в звуковой панели Discord.'),
   volume: z.number().min(0).max(1).optional().describe('Громкость по шкале от 0 до 1.'),
-  emoji: z.string().max(100).nullable().optional().describe('Эмодзи звука. Укажите Unicode или ссылку @emoji:ключ. null убирает эмодзи.'),
+  emoji: z.string().max(100).nullable().optional().describe('Эмодзи звука. Укажите Unicode или ссылку @emoji:ключ. null убирает эмодзи.').meta({ 'x-editor-ref': 'emojis' }),
   file: z.string().regex(/^data:audio\/(?:mpeg|ogg);base64,[A-Za-z0-9+/]+={0,2}$/).optional().describe('MP3 или Ogg в data URI Base64 для создания звука. Лимиты Discord — 512 КиБ и 5,2 секунды. У существующего звука файл не меняется.'),
 });
 export const configSchema = z.strictObject({
@@ -173,7 +174,7 @@ export const configSchema = z.strictObject({
     name: z.string().trim().min(1).max(80).describe('Отображаемое имя создаваемого вебхука в Discord.'),
     channel: channelRef.describe('Канал назначения вебхука. Поддерживаются text, announcement, forum и media.'),
   })).optional().describe('Входящие вебхуки бота по стабильным ключам. Токены в конфиг не входят.'),
-  'auto-role': key.nullable().optional().describe('Ключ роли из roles для новых участников. Требует Server Members Intent в Discord и DISCORD_MEMBER_INTENT=true у бота. null отключает автоназначение.'),
+  'auto-role': roleRefSchema.nullable().optional().describe('Ключ роли из roles для новых участников. Требует Server Members Intent в Discord и DISCORD_MEMBER_INTENT=true у бота. null отключает автоназначение.'),
   'welcome-screen': welcome.optional().describe('Приветствие и список ссылок, показываемые при входе на сервер.'),
   onboarding: onboarding.optional().describe('Настройки адаптации, список каналов по умолчанию и вопросы для новых участников.'),
   widget: z.strictObject({

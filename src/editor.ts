@@ -1,4 +1,6 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
+import { join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { z } from 'zod';
@@ -81,6 +83,8 @@ const files = [
   ['/', 'index.html', mime.html],
   ['/editor.css', 'editor.css', mime.css],
   ['/editor.js', 'editor.js', mime.js],
+  ['/form.js', 'form.js', mime.js],
+  ['/icons.js', 'icons.js', mime.js],
   ['/reference', 'reference.html', mime.html],
   ['/reference.js', 'reference.js', mime.js],
 ] as const;
@@ -89,6 +93,13 @@ const assets = new Map<string, { type: string; body: Buffer | string }>(
     route, { type, body: await readFile(new URL(`../editor/${file}`, import.meta.url)) },
   ] as const)),
 );
+const yamlBrowser = fileURLToPath(new URL('./browser/', import.meta.resolve('yaml/package.json')));
+const modules = await readdir(yamlBrowser, { recursive: true, withFileTypes: true });
+await Promise.all(modules.filter((entry) => entry.isFile() && entry.name.endsWith('.js')).map(async (entry) => {
+  const file = join(entry.parentPath, entry.name);
+  const route = relative(yamlBrowser, file).split(sep).join('/');
+  assets.set(`/assets/yaml/${route}`, { type: mime.js, body: await readFile(file) });
+}));
 const scalar = new URL('./browser/standalone.js', import.meta.resolve('@scalar/api-reference'));
 assets.set('/scalar.js', { type: mime.js, body: await readFile(scalar) });
 assets.set('/openapi.json', { type: mime.json, body: JSON.stringify(openApiDocument()) });

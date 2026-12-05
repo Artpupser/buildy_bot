@@ -1,3 +1,6 @@
+import { createForm } from './form.js';
+import { addIcon } from './icons.js';
+
 const source = document.querySelector('#source');
 const gutter = document.querySelector('#gutter');
 const fileInput = document.querySelector('#file-input');
@@ -6,6 +9,19 @@ const status = document.querySelector('#status');
 const cursor = document.querySelector('#cursor');
 const validate = document.querySelector('#validate');
 const sectionSelect = document.querySelector('#section-select');
+const visualMode = document.querySelector('#visual-mode');
+const yamlMode = document.querySelector('#yaml-mode');
+const visualArea = document.querySelector('#visual-area');
+const sourceArea = document.querySelector('#source-area');
+const workspace = document.querySelector('#workspace');
+let mode = 'yaml';
+const form = createForm(
+  document.querySelector('#form-navigation'),
+  document.querySelector('#form-content'),
+  () => changed(),
+  (message) => showStatus(message, 'error'),
+);
+for (const node of document.querySelectorAll('[data-icon]')) addIcon(node, node.dataset.icon);
 const byteLimit = 8 * 1024 * 1024;
 let validation;
 let lineCount = 1;
@@ -57,8 +73,49 @@ function changed(message = 'Есть изменения') {
   validation?.abort();
   validate.disabled = false;
   showStatus(message);
-  updateSource();
+  if (mode === 'yaml') updateSource();
 }
+
+function showMode(next) {
+  mode = next;
+  visualMode.setAttribute('aria-pressed', String(mode === 'visual'));
+  yamlMode.setAttribute('aria-pressed', String(mode === 'yaml'));
+  visualArea.hidden = mode !== 'visual';
+  sourceArea.hidden = mode !== 'yaml';
+  sectionSelect.hidden = mode !== 'yaml';
+  cursor.hidden = mode !== 'yaml';
+  workspace.classList.toggle('is-visual', mode === 'visual');
+  if (mode === 'yaml') updateSource();
+}
+
+function loadForm() {
+  try {
+    form.load(source.value, models);
+    showMode('visual');
+    return true;
+  } catch (error) {
+    showMode('yaml');
+    showStatus(error.message, 'error');
+    return false;
+  }
+}
+
+function syncForm() {
+  if (mode === 'visual') {
+    const yaml = form.serialize();
+    if (yaml !== undefined) source.value = yaml;
+  }
+}
+
+visualMode.addEventListener('click', () => {
+  if (mode !== 'visual') loadForm();
+});
+yamlMode.addEventListener('click', () => {
+  if (mode === 'visual') {
+    syncForm();
+    showMode('yaml');
+  }
+});
 
 source.addEventListener('input', () => changed());
 source.addEventListener('scroll', syncScroll);
@@ -76,7 +133,8 @@ document.querySelector('#new').addEventListener('click', () => {
   source.setSelectionRange(source.value.length, source.value.length);
   source.scrollTop = 0;
   fileName.textContent = 'builder.yml';
-  source.focus();
+  if (mode === 'visual') loadForm();
+  else source.focus();
   changed('Новая конфигурация');
 });
 
@@ -98,12 +156,14 @@ fileInput.addEventListener('change', async () => {
     source.setSelectionRange(0, 0);
     fileName.textContent = file.name;
     changed('Файл открыт');
+    if (mode === 'visual') loadForm();
   } catch {
     showStatus('Не удалось прочитать файл как UTF-8.', 'error');
   }
 });
 
 document.querySelector('#download').addEventListener('click', () => {
+  syncForm();
   const content = new Blob([source.value], { type: 'application/yaml' });
   if (content.size > byteLimit) {
     showStatus('Файл превышает 8 МБ.', 'error');
@@ -119,6 +179,7 @@ document.querySelector('#download').addEventListener('click', () => {
 });
 
 async function validateSource() {
+  syncForm();
   validation?.abort();
   const controller = new AbortController();
   validation = controller;
@@ -209,6 +270,8 @@ fetch('/openapi.json').then((response) => {
     if (name !== 'version') sectionSelect.add(new Option(name, name));
   }
   sectionSelect.disabled = false;
+  visualMode.disabled = false;
+  if (source.value === 'version: 1\n') loadForm();
 }).catch(() => showStatus('Не удалось загрузить схему разделов.', 'error'));
 
 updateSource();

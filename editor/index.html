@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <title>Discord Builder — редактор YAML</title>
   <link rel="stylesheet" href="/editor.css">
-  <script defer src="/editor.js"></script>
+  <script type="module" src="/editor.js"></script>
 </head>
 <body>
   <header class="topbar">
@@ -20,25 +20,33 @@
       <h1>Редактор конфигурации</h1>
       <div class="actions">
         <input type="file" id="file-input" accept=".yml,.yaml,application/yaml,text/yaml" hidden>
-        <button id="new" type="button">Новый</button>
-        <button id="open" type="button">Открыть YAML</button>
-        <button id="download" type="button" class="primary">Скачать YAML</button>
+        <button id="new" type="button" data-icon="plus">Новый</button>
+        <button id="open" type="button" data-icon="folder">Открыть YAML</button>
+        <button id="download" type="button" class="primary" data-icon="download">Скачать YAML</button>
       </div>
     </div>
 
-    <div class="workspace">
+    <div class="workspace" id="workspace">
       <section class="panel editor-panel" aria-label="Редактор YAML">
         <div class="panel-bar">
+          <div class="mode-switch" role="group" aria-label="Режим редактирования">
+            <button type="button" id="visual-mode" data-icon="form" aria-pressed="false" disabled>Форма</button>
+            <button type="button" id="yaml-mode" data-icon="code" aria-pressed="true">YAML</button>
+          </div>
           <span id="file-name" class="filename">builder.yml</span>
           <div class="panel-actions">
             <label for="section-select" class="visually-hidden">Раздел конфигурации</label>
             <select id="section-select" disabled>
               <option value="">Добавить раздел</option>
             </select>
-            <button type="button" id="validate">Проверить</button>
+            <button type="button" id="validate" data-icon="check">Проверить</button>
           </div>
         </div>
-        <div class="source-area">
+        <div class="visual-area" id="visual-area" hidden>
+          <nav id="form-navigation" class="form-navigation" aria-label="Разделы настройки"></nav>
+          <div id="form-content" class="form-content"></div>
+        </div>
+        <div class="source-area" id="source-area">
           <div class="gutter" aria-hidden="true"><div id="gutter"></div></div>
           <textarea id="source" aria-label="Конфигурация YAML" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off">version: 1
 </textarea>
@@ -50,7 +58,7 @@
       </section>
       <section class="panel reference-panel" aria-labelledby="reference-title">
         <div class="panel-bar reference-bar">
-          <h2 id="reference-title">Справочник</h2>
+          <h2 id="reference-title" data-icon="book">Справочник</h2>
           <a href="/reference#models/config" target="_blank" rel="noopener">Открыть Scalar ↗</a>
         </div>
         <iframe title="Справочник опций YAML в Scalar" src="/reference#models/config"></iframe>
