@@ -22,6 +22,7 @@ const paths = {
   check: 'm4 12 5 5L20 6',
   trash: 'M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5',
   book: 'M3 4h6l3 2 3-2h6v15h-6l-3 2-3-2H3zm9 2v15',
+  grip: 'M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01',
   chevron: 'm9 6 6 6-6 6',
 };
 

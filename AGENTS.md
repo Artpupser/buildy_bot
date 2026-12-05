@@ -41,3 +41,4 @@ Follow `.codex/skills/testing-skill/SKILL.md`
 | Редактор и справочник | HTML, локальная проверка YAML и OpenAPI для Scalar | `src/editor.ts` |
 | Роли и разрешения | Наследование для бота и редактора, преобразование разрешений в маски Discord | `src/role-resolver.ts`, `src/roles.ts` |
 | Типы каналов | Типы и доступные настройки для YAML, Discord и формы | `src/channels.ts` |
+| Перетаскивание и предпросмотр | Общий механизм выбора позиции, предпросмотр дерева и перестановка списков | `editor/reorder.js`, `editor/preview-tree.js` |

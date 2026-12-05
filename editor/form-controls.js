@@ -102,7 +102,7 @@ export function checkboxMenu(label, options, values, onChange, { maximum, open =
   return menu;
 }
 
-export function permissionRows(label, keys, values, onChange, inherited = {}) {
+export function permissionRows(label, properties, values, onChange, inherited = {}) {
   const field = element('div', 'permission-editor');
   const search = element('input');
   search.type = 'search';
@@ -110,13 +110,15 @@ export function permissionRows(label, keys, values, onChange, inherited = {}) {
   search.setAttribute('aria-label', `Поиск — ${label}`);
   const list = element('div', 'permission-list');
   const states = [[-1, 'Нет'], [0, 'Не задано'], [1, 'Да']];
-  for (const key of keys) {
+  for (const [key, { title, description, deprecated }] of Object.entries(properties)) {
+    if (deprecated && values[key] === undefined && inherited[key] === undefined) continue;
     const row = element('div', 'permission-row');
     row.dataset.permission = key;
-    const caption = element('span', 'permission-name', key);
+    const caption = element('span', 'permission-name', title);
+    caption.append(element('small', 'permission-description', description), element('code', 'permission-key', key));
     const choices = element('div', 'permission-states');
     choices.setAttribute('role', 'group');
-    choices.setAttribute('aria-label', key);
+    choices.setAttribute('aria-label', title);
     let value = values[key];
     const buttons = [];
     function refresh() {
@@ -132,7 +134,7 @@ export function permissionRows(label, keys, values, onChange, inherited = {}) {
       value = undefined;
       refresh();
     }, undefined, 'permission-reset');
-    reset.setAttribute('aria-label', `Сбросить — ${key}`);
+    reset.setAttribute('aria-label', `Сбросить — ${title}`);
     for (const [state, title] of states) {
       const option = button(title, () => {
         onChange(key, state);
@@ -149,7 +151,7 @@ export function permissionRows(label, keys, values, onChange, inherited = {}) {
   }
   search.addEventListener('input', () => {
     const query = search.value.trim().toLowerCase();
-    for (const row of list.children) row.hidden = !row.dataset.permission.toLowerCase().includes(query);
+    for (const row of list.children) row.hidden = !row.querySelector('.permission-name').textContent.toLowerCase().includes(query);
   });
   field.append(search, list);
   return field;

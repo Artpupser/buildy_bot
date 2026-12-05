@@ -6,7 +6,10 @@ import { createSchema, object, schemaOptions, referenceChoices, nextKey } from '
 
 import { createRoleResolver } from '/assets/role-resolver.js';
 import { openDocument, renameRecord, writeValue } from './form-document.js';
-import { channelTree } from './channel-tree.js';
+import { previewTree } from './preview-tree.js';
+import { assignedPositions, createReorder, previewMove } from './reorder.js';
+
+const channelIcons = { category: 'folder', voice: 'sound', stage: 'sound', announcement: 'alert', forum: 'list', media: 'sticker' };
 
 export function createForm(navigation, content, onChange, onError) {
   let models;
@@ -18,6 +21,7 @@ export function createForm(navigation, content, onChange, onError) {
   let root = {};
   let schemaTools;
   let selectedChannel;
+  let selectedRole;
   let roleResolver;
   const collapsedChannels = new Set();
   const openMenus = new Map();
@@ -62,9 +66,9 @@ export function createForm(navigation, content, onChange, onError) {
       write(path, value);
       if (!rerender) {
         refreshRemoveAction(path);
-        if (path[0] === 'channels' && path.length === 3 && path[2] === 'name') {
+        if (['channels', 'roles'].includes(path[0]) && path.length === 3 && path[2] === 'name') {
           const caption = content.querySelector('.channel-settings-heading h3');
-          const node = Array.from(content.querySelectorAll('[data-channel]')).find((item) => item.dataset.channel === path[1]);
+          const node = Array.from(content.querySelectorAll('[data-preview-key]')).find((item) => item.dataset.previewKey === path[1]);
           if (caption) caption.textContent = value || path[1];
           const text = node && Array.from(node.childNodes).find((child) => child.nodeType === Node.TEXT_NODE);
           if (text) text.textContent = value || path[1];
@@ -76,6 +80,10 @@ export function createForm(navigation, content, onChange, onError) {
   function chooseItem(path, key) {
     if (path.length === 1 && path[0] === 'channels') {
       selectedChannel = key;
+      return;
+    }
+    if (path.length === 1 && path[0] === 'roles') {
+      selectedRole = key;
       return;
     }
     focusTarget = JSON.stringify([...path, key]);
@@ -190,7 +198,10 @@ export function createForm(navigation, content, onChange, onError) {
         if (!select.value) return;
         const key = nextKey(data(path, true)?.toJSON() ?? {}, select.value);
         chooseItem(path, key);
-        set([...path, key], { template: select.value }, true);
+        update(() => {
+          if (!draft.hasIn(path)) write(path, {});
+          write([...path, key], { template: select.value });
+        }, true);
       }, 'layers');
       row.append(select, add);
       target.append(row);
@@ -264,6 +275,27 @@ export function createForm(navigation, content, onChange, onError) {
     }
     const items = Object.entries(value);
     if (!items.length) target.append(element('p', 'collection-empty', 'Список пуст'));
+    const reorderable = !map && items.length > 1 && object(items[0][1]);
+    const list = reorderable ? element('div', 'reorder-collection') : target;
+    const collectionKey = JSON.stringify(path);
+    let reorder;
+    if (reorderable) {
+      list.dataset.reorderList = collectionKey;
+      const rows = items.map(([key, item]) => ({
+        key, label: item?.title || item?.description || `Элемент ${Number(key) + 1}`,
+      }));
+      reorder = createReorder(list, {
+        preview: (source, target, placement) => previewMove(rows, source, target, placement),
+        onCommit: (plan) => {
+          update(() => {
+            current.items = plan.ordered.map(({ key }) => current.items[Number(key)]);
+          }, true);
+          const nextList = Array.from(content.querySelectorAll('[data-reorder-list]'))
+            .find((node) => node.dataset.reorderList === collectionKey);
+          nextList?.querySelector(`[data-drag-key="${plan.index}"]`)?.focus({ preventScroll: true });
+        },
+      });
+    }
     for (const [key, item] of items) {
       const itemPath = [...path, map ? key : Number(key)];
       const title = map ? (item?.name ? `${item.name} · ${key}` : key) : item?.title ?? `Элемент ${Number(key) + 1}`;
@@ -272,16 +304,26 @@ export function createForm(navigation, content, onChange, onError) {
         const row = element('div', 'form-list-item');
         control(row, itemSchema, itemSchema, itemPath, item, `Элемент ${Number(key) + 1}`);
         row.append(button('Удалить', () => update(() => draft.deleteIn(itemPath), true), 'trash', 'quiet'));
-        target.append(row);
+        list.append(row);
         continue;
       }
-      target.append(details(itemPath, title, (body) => {
+      const card = details(itemPath, title, (body) => {
         if (map) keyControl(path, key, body);
         control(body, itemSchema, itemSchema, itemPath, item, title);
         if (path.at(-1) !== 'overwrites') {
           body.append(button('Удалить', () => update(() => draft.deleteIn(itemPath), true), 'trash', 'quiet danger'));
         }
-      }));
+      });
+      if (reorder) {
+        const row = element('div', 'sortable-entry');
+        reorder.register(row, key, title);
+        row.insertBefore(card, row.lastElementChild);
+        list.append(row);
+      } else list.append(card);
+    }
+    if (reorder) {
+      list.append(reorder.status);
+      target.append(list);
     }
     if (schema.maxItems === undefined || items.length < schema.maxItems) addItem(target, path, schema, map);
   }
@@ -320,7 +362,7 @@ export function createForm(navigation, content, onChange, onError) {
         target.append(element('p', 'field-hint', error.message));
       }
     }
-    target.append(permissionRows(label, schema['x-editor-permissions'], value ?? {}, (key, state) => {
+    target.append(permissionRows(label, schema.properties, value ?? {}, (key, state) => {
       if (state === undefined) update(() => {
         draft.deleteIn([...path, key]);
         if (!data(path, true).items.length) draft.deleteIn(path);
@@ -578,7 +620,7 @@ export function createForm(navigation, content, onChange, onError) {
     } else if (structured && value === undefined) {
       if (path.at(-1) === 'static') controls.append(button('Добавить пост', () => addRecord(path, schema), 'plus', 'quiet'));
       else controls.append(button('Настроить', reset, 'plus', 'quiet'));
-    } else if (schema.type === 'object' && schema.properties && !object(value)
+    } else if ((schema.type === 'object' && schema.properties && !object(value) && (!permissions || value !== undefined))
       || (!structured && value !== undefined && !matches(schema, value))) {
       controls.append(element('p', 'field-hint', 'Тип значения отличается от схемы.'), button('Заменить', reset));
     } else if (structured) {
@@ -590,39 +632,92 @@ export function createForm(navigation, content, onChange, onError) {
     return wrapper;
   }
 
-  function renderChannels(body, schema, channels) {
+  function focusPreview(key, handle = false) {
+    const attribute = handle ? 'dragKey' : 'previewKey';
+    Array.from(content.querySelectorAll(handle ? '[data-drag-key]' : '[data-preview-key]'))
+      .find((node) => node.dataset[attribute] === key)?.focus({ preventScroll: true });
+  }
+
+  function recordWorkspace(body, schema, entries, section) {
+    const channels = section === 'channels';
     const layout = element('div', 'channel-workspace');
     const sidebar = element('div', 'channel-sidebar');
     const editor = element('section', 'channel-settings');
-    if (!selectedChannel || !Object.hasOwn(channels, selectedChannel)) selectedChannel = Object.keys(channels)[0];
-    sidebar.append(channelTree(channels, selectedChannel, collapsedChannels, (key) => {
-      selectedChannel = key;
-      render();
-      Array.from(content.querySelectorAll('[data-channel]')).find((node) => node.dataset.channel === key)?.focus();
+    let selected = channels ? selectedChannel : selectedRole;
+    if (!selected || !Object.hasOwn(entries, selected)) selected = Object.keys(entries)[0];
+    chooseItem([section], selected);
+    const rows = Object.entries(entries).map(([key, spec]) => {
+      let effective = spec;
+      if (!channels && object(spec)) {
+        try {
+          effective = roleResolver.merge(spec);
+        } catch {
+          // A draft with an invalid template can still be edited.
+        }
+      }
+      return {
+        key, label: effective?.name || key, position: effective?.position,
+        color: !channels && /^#[0-9a-f]{6}$/i.test(effective?.color ?? '') ? effective.color : undefined,
+        parent: channels ? spec?.parent : undefined,
+        category: channels && spec?.type === 'category',
+        icon: channels ? channelIcons[spec?.type] ?? 'hash' : 'role',
+      };
+    });
+    sidebar.append(previewTree(rows, {
+      selected, collapsed: collapsedChannels, tree: channels, descending: !channels,
+      label: channels ? 'Дерево каналов Discord' : 'Иерархия ролей Discord',
+      empty: channels ? 'Каналов пока нет' : 'Ролей пока нет',
+      aliases: channels ? 'channel' : 'role',
+      onSelect: (key) => {
+        chooseItem([section], key);
+        render();
+        focusPreview(key);
+      },
+      onMove: (plan) => {
+        if (rows.some((row) => !object(entries[row.key])) || rows.length > (channels ? 500 : 250)) {
+          onError('Исправьте структуру раздела, чтобы изменить порядок.');
+          return;
+        }
+        update(() => {
+          if (channels && plan.parentChanged) {
+            const path = [section, plan.item.key, 'parent'];
+            if (plan.parent) {
+              write(path, plan.parent);
+              collapsedChannels.delete(plan.parent);
+            } else draft.deleteIn(path);
+          }
+          for (const [key, position] of assignedPositions(plan.ordered, !channels)) {
+            if (entries[key].position !== position) write([section, key, 'position'], position);
+          }
+          chooseItem([section], plan.item.key);
+        }, true);
+        focusPreview(plan.item.key, true);
+      },
     }));
-    addItem(sidebar, ['channels'], schema, true);
-    const spec = channels[selectedChannel];
-    if (selectedChannel && object(spec)) {
+    addItem(sidebar, [section], schema, true);
+    const spec = entries[selected];
+    const current = rows.find((row) => row.key === selected);
+    if (selected && object(spec)) {
       const title = element('div', 'channel-settings-heading');
-      title.append(element('h3', '', spec.name || selectedChannel));
-      keyControl(['channels'], selectedChannel, title);
+      title.append(element('h3', '', current.label));
+      keyControl([section], selected, title);
       editor.append(title);
-      const path = ['channels', selectedChannel];
+      const path = [section, selected];
       const item = dereference(schema.additionalProperties);
-      control(editor, item, item, path, spec, spec.name || selectedChannel);
+      control(editor, item, item, path, spec, current.label);
       editor.append(button('Убрать из конфига', () => update(() => {
         draft.deleteIn(path);
-        if (spec.type === 'category') {
-          for (const [key, channel] of Object.entries(channels)) {
-            if (channel?.parent === path[1]) draft.deleteIn(['channels', key, 'parent']);
+        if (channels && spec.type === 'category') {
+          for (const [key, channel] of Object.entries(entries)) {
+            if (channel?.parent === path[1]) draft.deleteIn([section, key, 'parent']);
           }
         }
       }, true), 'trash', 'quiet danger'));
-    } else if (selectedChannel) {
+    } else if (selected) {
       editor.append(element('p', 'field-hint', 'Тип значения отличается от схемы.'),
-        button('Заменить', () => set(['channels', selectedChannel], { type: 'text', name: selectedChannel }, true)));
+        button('Заменить', () => set([section, selected], channels ? { type: 'text', name: selected } : { name: selected }, true)));
     } else {
-      editor.append(element('p', 'field-hint', 'Добавьте канал или категорию, чтобы настроить их.'));
+      editor.append(element('p', 'field-hint', channels ? 'Добавьте канал или категорию, чтобы настроить их.' : 'Добавьте роль, чтобы настроить её.'));
     }
     layout.append(sidebar, editor);
     body.append(layout);
@@ -675,8 +770,8 @@ export function createForm(navigation, content, onChange, onError) {
         voice: { name: 'Голосовой', type: 'voice', parent: 'community' },
       }, true), 'layers', 'primary'));
     }
-    if (active === 'channels' && (value === undefined || object(value))) {
-      renderChannels(body, schema, value ?? {});
+    if (['channels', 'roles'].includes(active) && (value === undefined || object(value))) {
+      recordWorkspace(body, schema, value ?? {}, active);
     } else if (value === undefined && active !== 'version' && active !== 'auto-role') {
       body.classList.add('category-empty');
       body.append(element('p', '', 'Раздел пока не добавлен'));
@@ -711,6 +806,7 @@ export function createForm(navigation, content, onChange, onError) {
       openMenus.clear();
       collapsedChannels.clear();
       selectedChannel = undefined;
+      selectedRole = undefined;
       dirty = false;
       render();
     },
