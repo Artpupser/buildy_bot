@@ -1,0 +1,14 @@
+services:
+  bot:
+    build:
+      context: .
+      dockerfile: Containerfile
+    env_file: .env
+    environment:
+      BUILDER_DATA_DIR: /app/data
+    volumes:
+      - builder-data:/app/data
+    init: true
+    restart: unless-stopped
+volumes:
+  builder-data:

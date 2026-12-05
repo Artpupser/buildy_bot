@@ -1,0 +1,211 @@
+import { isDeepStrictEqual } from 'node:util';
+import { PermissionFlagsBits, Routes } from 'discord.js';
+import type { APIRole, Guild } from 'discord.js';
+import { guildChannelFields, channelTypes, overwriteBits, permissionBits, resolveChannel } from './config.js';
+import type { ChannelConfig, ChannelKind, Config } from './config.js';
+import type { Ledger } from './state.js';
+
+export const auditReason = 'Builder Discord Bot: YAML configuration';
+const staticPermissions = PermissionFlagsBits.SendMessages | PermissionFlagsBits.SendMessagesInThreads
+  | PermissionFlagsBits.CreatePublicThreads | PermissionFlagsBits.CreatePrivateThreads;
+const untrackedChannelTypes = new Set([10, 11, 12]);
+
+interface Overwrite {
+  id: string;
+  type: 0 | 1;
+  allow: string;
+  deny: string;
+}
+
+export interface ChannelRow {
+  id: string;
+  name: string;
+  type: number;
+  position: number;
+  parent_id?: string | null;
+  topic?: string | null;
+  nsfw?: boolean;
+  rate_limit_per_user?: number;
+  bitrate?: number;
+  user_limit?: number;
+  permission_overwrites?: Overwrite[];
+}
+
+export function supportedKind(type: number): ChannelKind | undefined {
+  return (Object.keys(channelTypes) as ChannelKind[]).find((key) => channelTypes[key] === type);
+}
+
+export async function fetchStructure(guild: Guild) {
+  const rest = guild.client.rest;
+  const [roles, channels] = await Promise.all([
+    rest.get(Routes.guildRoles(guild.id)) as Promise<APIRole[]>,
+    rest.get(Routes.guildChannels(guild.id)) as Promise<ChannelRow[]>,
+  ]);
+  return { roles, channels };
+}
+
+export function lookupId(ledger: Ledger, kind: 'roles' | 'channels' | 'emojis', key: string): string {
+  const id = ledger.id(kind, key);
+  if (!id) throw new Error(`Объект «${key}» (${kind}) ещё не настроен.`);
+  return id;
+}
+
+export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, roles: APIRole[]) {
+  const rest = guild.client.rest;
+  const route = Routes.guildRoles(guild.id);
+  if (config.everyone) {
+    const role = config.everyone;
+    const template = role.template ? config['virtual-roles']?.[role.template] : undefined;
+    const permissions = role.permissions ?? template?.permissions ?? template?.allow;
+    if (permissions !== undefined) {
+      const current = roles.find((entry) => entry.id === guild.id);
+      const value = permissionBits(permissions).toString();
+      if (current?.permissions !== value) {
+        await rest.patch(Routes.guildRole(guild.id, guild.id), { body: { permissions: value }, reason: auditReason });
+      }
+    }
+  }
+  for (const [key, entry] of Object.entries(config.roles ?? {})) {
+    const current = ledger.find('roles', key, roles.filter((role) => !role.managed && role.id !== guild.id),
+      (role) => role.id, (role) => role.name === entry.name);
+    const template = entry.template ? config['virtual-roles']?.[entry.template] : undefined;
+    const permissions = entry.permissions ?? template?.permissions ?? template?.allow;
+    const primaryColor = entry.color === undefined ? undefined : Number.parseInt(entry.color.slice(1), 16);
+    const colors = primaryColor === undefined ? undefined : {
+      primary_color: primaryColor, secondary_color: current?.colors?.secondary_color ?? null,
+      tertiary_color: current?.colors?.tertiary_color ?? null,
+    };
+    const body = {
+      name: entry.name, permissions: permissions === undefined ? undefined : permissionBits(permissions).toString(),
+      colors, hoist: entry.hoist, mentionable: entry.mentionable,
+    };
+    let role = current;
+    if (!role) {
+      role = await rest.post(route, { body, reason: auditReason }) as APIRole;
+      roles.push(role);
+    } else if (role.name !== body.name || (colors && primaryColor !== (role.colors?.primary_color ?? role.color))
+      || (body.permissions !== undefined && role.permissions !== body.permissions)
+      || (body.hoist !== undefined && role.hoist !== body.hoist)
+      || (body.mentionable !== undefined && role.mentionable !== body.mentionable)) {
+      await rest.patch(Routes.guildRole(guild.id, role.id), { body, reason: auditReason });
+    }
+    await ledger.bind('roles', key, role.id);
+  }
+  const positions = Object.entries(config.roles ?? {}).flatMap(([key, spec]) => {
+    const id = lookupId(ledger, 'roles', key);
+    const current = roles.find((role) => role.id === id);
+    return spec.position !== undefined && current?.position !== spec.position ? [{ id, position: spec.position }] : [];
+  });
+  if (positions.length) await rest.patch(route, { body: positions, reason: auditReason });
+}
+
+function normalizedName(name: string, type: ChannelKind) {
+  return ['text', 'announcement', 'forum', 'media'].includes(type) ? name.toLowerCase().replace(/\s+/gu, '-') : name;
+}
+
+function channelOverwrites(guildId: string, config: Config, entry: ChannelConfig, ledger: Ledger,
+  base: Overwrite[], managedRoles: Set<string>): Overwrite[] | undefined {
+  if (entry.overwrites === undefined && entry.static === undefined) return undefined;
+  const overwrites = new Map(base
+    .filter((overwrite) => entry.overwrites === undefined || overwrite.type === 1 || !managedRoles.has(overwrite.id))
+    .map((overwrite) => [overwrite.id, overwrite]));
+  for (const [key, policy] of Object.entries(entry.overwrites ?? {})) {
+    const id = key === '@everyone' ? guildId : lookupId(ledger, 'roles', key);
+    overwrites.set(id, { id, type: 0, ...overwriteBits(policy, config) });
+  }
+  if (entry.static !== undefined) {
+    if (!overwrites.has(guildId)) overwrites.set(guildId, { id: guildId, type: 0, allow: '0', deny: '0' });
+    for (const [id, overwrite] of overwrites) {
+      overwrites.set(id, {
+        ...overwrite, allow: (BigInt(overwrite.allow) & ~staticPermissions).toString(),
+        deny: (BigInt(overwrite.deny) | (id === guildId ? staticPermissions : 0n)).toString(),
+      });
+    }
+  }
+  return [...overwrites.values()].sort((left, right) => left.id.localeCompare(right.id));
+}
+
+export async function applyChannels(guild: Guild, config: Config, ledger: Ledger, channels: ChannelRow[],
+  allowRecreate: boolean, currentGuildChannels: Partial<Record<typeof guildChannelFields[number], string | null>>,
+  phase?: 'base' | 'community') {
+  const rest = guild.client.rest;
+  const route = Routes.guildChannels(guild.id);
+  const managedRoles = new Set([guild.id, ...Object.keys(config.roles ?? {}).map((key) => lookupId(ledger, 'roles', key))]);
+  const community = ['announcement', 'stage', 'forum', 'media'];
+  const entries = Object.entries(config.channels ?? {})
+    .filter(([, entry]) => phase === undefined || community.includes(entry.type) === (phase === 'community'))
+    .sort(([, left], [, right]) => Number(right.type === 'category') - Number(left.type === 'category'));
+  const protectedFields = guildChannelFields.flatMap((field) => {
+    const id = currentGuildChannels[field];
+    return id && config.guild?.[field] === undefined ? [id] : [];
+  });
+  for (const [key, entry] of entries) {
+    const parentId = entry.parent ? lookupId(ledger, 'channels', entry.parent) : null;
+    const name = normalizedName(entry.name, entry.type);
+    const type = channelTypes[entry.type];
+    const candidates = channels.filter((channel) => !untrackedChannelTypes.has(channel.type));
+    const named = (channel: ChannelRow) => normalizedName(channel.name, entry.type) === name
+      && (channel.parent_id ?? null) === parentId;
+    const current = ledger.find('channels', key, candidates,
+      (channel) => channel.id, (channel) => channel.type === type && named(channel))
+      ?? ledger.find('channels', key, candidates, (channel) => channel.id,
+        (channel) => (channel.type === 4) === (type === 4) && named(channel));
+    const category = parentId ? channels.find((item) => item.id === parentId) : undefined;
+    const base = current?.permission_overwrites ?? category?.permission_overwrites ?? [];
+    const overwrites = channelOverwrites(guild.id, config, entry, ledger, base, managedRoles);
+    const body = {
+      name: entry.name, type, parent_id: entry.type === 'category' ? undefined : parentId,
+      topic: entry.topic, nsfw: entry.nsfw, rate_limit_per_user: entry.slowmode,
+      bitrate: entry.bitrate, user_limit: entry['user-limit'], permission_overwrites: overwrites,
+    };
+    const changed = current && (
+      normalizedName(current.name, entry.type) !== name || current.type !== type || (current.parent_id ?? null) !== parentId
+      || (entry.topic !== undefined && (current.topic ?? null) !== entry.topic)
+      || (entry.nsfw !== undefined && (current.nsfw ?? false) !== entry.nsfw)
+      || (entry.slowmode !== undefined && (current.rate_limit_per_user ?? 0) !== entry.slowmode)
+      || (entry.bitrate !== undefined && current.bitrate !== entry.bitrate)
+      || (entry['user-limit'] !== undefined && (current.user_limit ?? 0) !== entry['user-limit'])
+      || (overwrites !== undefined && !isDeepStrictEqual(
+        [...(current.permission_overwrites ?? [])].sort((a, b) => a.id.localeCompare(b.id)), overwrites,
+      ))
+    );
+    if (changed && entry['on-change'] === 'recreate') {
+      if (!allowRecreate) throw new Error(`«${key}» требует пересоздания. Для удаления старого канала с сообщениями передайте recreate:true.`);
+      if (protectedFields.includes(current.id)) throw new Error(`На канал «${key}» ссылаются настройки сервера. Укажите эти ссылки в секции guild.`);
+      if (current.type === 4) throw new Error(`Категорию «${key}» нельзя удалить пересозданием канала.`);
+      const replacement = await rest.post(route, { body: { ...body, permission_overwrites: overwrites ?? current.permission_overwrites }, reason: auditReason }) as ChannelRow;
+      await ledger.bind('channels', key, replacement.id, current.id);
+      channels.push(replacement);
+      continue;
+    }
+    if (!current) {
+      const created = await rest.post(route, { body, reason: auditReason }) as ChannelRow;
+      await ledger.bind('channels', key, created.id);
+      channels.push(created);
+      continue;
+    }
+    if (changed) {
+      const changingType = current.type !== type;
+      const convertible = (type === 0 || type === 5) && (current.type === 0 || current.type === 5);
+      if (changingType && !convertible) {
+        throw new Error(`Смена типа «${key}» требует on-change: recreate или другого ключа.`);
+      }
+      const updated = await rest.patch(Routes.channel(current.id), {
+        body: { ...body, type: changingType ? type : undefined }, reason: auditReason,
+      }) as ChannelRow;
+      const index = channels.indexOf(current);
+      if (index >= 0) channels[index] = updated;
+    }
+    await ledger.bind('channels', key, current.id);
+  }
+  const positions = entries.flatMap(([key, spec]) => {
+    const id = lookupId(ledger, 'channels', key);
+    const current = channels.find((channel) => channel.id === id);
+    return spec.position !== undefined && current?.position !== spec.position ? [{ id, position: spec.position }] : [];
+  });
+  if (positions.length) await rest.patch(route, { body: positions, reason: auditReason });
+}
+
+export function channelId(config: Config, ledger: Ledger, ref: string): string {
+  return lookupId(ledger, 'channels', resolveChannel(ref, config));
+}

@@ -1,0 +1,134 @@
+import { isDeepStrictEqual } from 'node:util';
+import { SnowflakeUtil, Routes } from 'discord.js';
+import type { APIGuild, APIGuildOnboarding, APIGuildWelcomeScreen, APIGuildWidgetSettings, APIAutoModerationRule, Guild } from 'discord.js';
+import { guildChannelFields, mutableFeatures } from './config.js';
+import type { Config } from './config.js';
+import type { Ledger } from './state.js';
+import { auditReason, channelId, lookupId } from './structure.js';
+
+export function fetchGuild(guild: Guild): Promise<APIGuild> {
+  return guild.client.rest.get(Routes.guild(guild.id)) as Promise<APIGuild>;
+}
+
+export function emojiFields(ref: string | null | undefined, ledger: Ledger) {
+  if (ref === undefined) return {};
+  return ref?.startsWith('@emoji:')
+    ? { emoji_id: lookupId(ledger, 'emojis', ref.slice(7)), emoji_name: null }
+    : { emoji_id: null, emoji_name: ref };
+}
+
+export async function applyGuildSettings(guild: Guild, config: Config, ledger: Ledger, current: APIGuild) {
+  if (!config.guild) return;
+  const desired = { ...config.guild };
+  for (const field of guildChannelFields) {
+    const ref = desired[field];
+    if (typeof ref === 'string') desired[field] = channelId(config, ledger, ref);
+  }
+  const body: Record<string, unknown> = {};
+  for (const [field, value] of Object.entries(desired)) {
+    if (field === 'features') {
+      const editable = new Set<string>(mutableFeatures);
+      const features = [...current.features.filter((feature) => !editable.has(feature)), ...(desired.features ?? [])];
+      if (!isDeepStrictEqual([...new Set(features)].sort(), [...current.features].sort())) body.features = [...new Set(features)];
+    } else if (value !== current[field as keyof APIGuild]) {
+      body[field] = value;
+    }
+  }
+  if (Object.keys(body).length) {
+    await guild.client.rest.patch(Routes.guild(guild.id), { body, reason: auditReason });
+  }
+}
+
+export function fetchWelcome(guild: Guild) {
+  return guild.client.rest.get(Routes.guildWelcomeScreen(guild.id)) as Promise<APIGuildWelcomeScreen>;
+}
+export function fetchOnboarding(guild: Guild) {
+  return guild.client.rest.get(Routes.guildOnboarding(guild.id)) as Promise<APIGuildOnboarding>;
+}
+export function fetchWidget(guild: Guild) {
+  return guild.client.rest.get(Routes.guildWidgetSettings(guild.id)) as Promise<APIGuildWidgetSettings>;
+}
+export function fetchAutoMod(guild: Guild) {
+  return guild.client.rest.get(Routes.guildAutoModerationRules(guild.id)) as Promise<APIAutoModerationRule[]>;
+}
+
+export async function applyCommunitySettings(guild: Guild, config: Config, ledger: Ledger) {
+  const rest = guild.client.rest;
+  const channel = (ref: string) => channelId(config, ledger, ref);
+  const role = (ref: string) => lookupId(ledger, 'roles', ref);
+  if (config.widget) {
+    const desired = { enabled: config.widget.enabled, channel_id: config.widget.channel ? channel(config.widget.channel) : null };
+    if (!isDeepStrictEqual(desired, await fetchWidget(guild))) {
+      await rest.patch(Routes.guildWidgetSettings(guild.id), { body: desired, reason: auditReason });
+    }
+  }
+  if (config['welcome-screen']) {
+    const desired = config['welcome-screen'];
+    const welcome_channels = desired.channels.map((entry) => ({
+      channel_id: channel(entry.channel), description: entry.description, ...emojiFields(entry.emoji ?? null, ledger),
+    }));
+    await rest.patch(Routes.guildWelcomeScreen(guild.id), {
+      body: { enabled: desired.enabled, description: desired.description, welcome_channels }, reason: auditReason,
+    });
+  }
+  if (config.onboarding) {
+    const desired = config.onboarding;
+    const current = await fetchOnboarding(guild);
+    const usedPrompts = new Set<string>();
+    const prompts = desired.prompts.map((prompt) => {
+      const existing = current.prompts.find((entry) => entry.title === prompt.title && !usedPrompts.has(entry.id));
+      if (existing) usedPrompts.add(existing.id);
+      const usedOptions = new Set<string>();
+      return {
+        id: existing?.id ?? SnowflakeUtil.generate().toString(),
+        title: prompt.title, type: prompt.type, single_select: prompt['single-select'], required: prompt.required,
+        in_onboarding: prompt['in-onboarding'],
+        options: prompt.options.map((option) => {
+          const previous = existing?.options.find((entry) => entry.title === option.title && !usedOptions.has(entry.id));
+          if (previous) usedOptions.add(previous.id);
+          return {
+            id: previous?.id, title: option.title, description: option.description ?? null,
+            channel_ids: (option.channels ?? []).map(channel),
+            role_ids: (option.roles ?? []).map(role), ...emojiFields(option.emoji ?? null, ledger),
+          };
+        }),
+      };
+    });
+    await rest.put(Routes.guildOnboarding(guild.id), {
+      body: { prompts, enabled: desired.enabled, mode: desired.mode, default_channel_ids: desired['default-channels'].map(channel) },
+      reason: auditReason,
+    });
+  }
+  if (config.incidents) {
+    const body = Object.fromEntries(Object.entries(config.incidents).filter(([, value]) =>
+      value === null || (value !== undefined && Date.parse(value) > Date.now())));
+    if (Object.keys(body).length) await rest.put(Routes.guildIncidentActions(guild.id), { body });
+  }
+
+  if (!config.automod) return;
+  const current = await fetchAutoMod(guild);
+  for (const [key, spec] of Object.entries(config.automod)) {
+    const existing = ledger.find('automod', key, current, (entry) => entry.id, (entry) => entry.name === spec.name);
+    if (existing && existing.trigger_type !== spec.trigger_type) {
+      throw new Error(`У правила «${key}» нельзя изменить тип триггера. Используйте другой ключ и имя.`);
+    }
+    const actions = spec.actions.map((action) => {
+      switch (action.type) {
+        case 1: return { type: action.type, metadata: { custom_message: action.custom_message } };
+        case 2: return { type: action.type, metadata: { channel_id: channel(action.channel) } };
+        case 3: return { type: action.type, metadata: { duration_seconds: action.duration_seconds } };
+        case 4: return { type: action.type };
+      }
+    });
+    const body = {
+      name: spec.name, event_type: spec.trigger_type === 6 ? 2 : 1, trigger_metadata: spec.trigger_metadata,
+      enabled: spec.enabled, actions, exempt_channels: spec['exempt-channels']?.map(channel), exempt_roles: spec['exempt-roles']?.map(role),
+    };
+    const result = existing
+      ? await rest.patch(Routes.guildAutoModerationRule(guild.id, existing.id), { body, reason: auditReason })
+      : await rest.post(Routes.guildAutoModerationRules(guild.id), { body: { ...body, trigger_type: spec.trigger_type }, reason: auditReason });
+    const rule = result as APIAutoModerationRule;
+    if (!existing) current.push(rule);
+    await ledger.bind('automod', key, rule.id);
+  }
+}

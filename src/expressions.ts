@@ -1,0 +1,90 @@
+import { Routes } from 'discord.js';
+import type { APIEmoji, APISoundboardSound, APISticker, Guild } from 'discord.js';
+import type { Config } from './config.js';
+import { decodeDataUri } from './files.js';
+import { emojiFields } from './settings.js';
+import type { Ledger } from './state.js';
+import { auditReason, lookupId } from './structure.js';
+
+export function fetchEmojis(guild: Guild) {
+  return guild.client.rest.get(Routes.guildEmojis(guild.id)) as Promise<(APIEmoji & { id: string; name: string })[]>;
+}
+export function fetchStickers(guild: Guild) {
+  return guild.client.rest.get(Routes.guildStickers(guild.id)) as Promise<APISticker[]>;
+}
+export async function fetchSounds(guild: Guild) {
+  const result = await guild.client.rest.get(Routes.guildSoundboardSounds(guild.id)) as { items: APISoundboardSound[] };
+  return result.items;
+}
+
+function assetRequired(name: string, field: string): never {
+  throw new Error(`Объект «${name}» отсутствует. Для создания требуется поле ${field} с файлом в формате data URI.`);
+}
+
+export async function applyExpressions(guild: Guild, config: Config, ledger: Ledger) {
+  const rest = guild.client.rest;
+
+  if (config.emojis) {
+    const current = await fetchEmojis(guild);
+    for (const [key, spec] of Object.entries(config.emojis)) {
+      const existing = ledger.find('emojis', key, current.filter((entry) => !entry.managed), (entry) => entry.id, (entry) => entry.name === spec.name);
+      const roles = spec.roles?.map((ref) => lookupId(ledger, 'roles', ref));
+      const body = { name: spec.name, roles };
+      if (existing) {
+        if (existing.name !== spec.name || (roles && [...(existing.roles ?? [])].sort().join() !== [...roles].sort().join())) {
+          await rest.patch(Routes.guildEmoji(guild.id, existing.id), { body, reason: auditReason });
+        }
+        await ledger.bind('emojis', key, existing.id);
+      } else {
+        const image = spec.image ?? assetRequired(spec.name, 'image');
+        const result = await rest.post(Routes.guildEmojis(guild.id), { body: { ...body, image }, reason: auditReason }) as typeof current[number];
+        current.push(result);
+        await ledger.bind('emojis', key, result.id);
+      }
+    }
+  }
+
+  if (config.stickers) {
+    const current = await fetchStickers(guild);
+    for (const [key, spec] of Object.entries(config.stickers)) {
+      const existing = ledger.find('stickers', key, current, (entry) => entry.id, (entry) => entry.name === spec.name);
+      const body = { name: spec.name, description: spec.description, tags: spec.tags };
+      if (existing) {
+        if (existing.name !== spec.name || existing.tags !== spec.tags || (spec.description !== undefined && existing.description !== spec.description)) {
+          await rest.patch(Routes.guildSticker(guild.id, existing.id), { body, reason: auditReason });
+        }
+        await ledger.bind('stickers', key, existing.id);
+      } else {
+        const { mime, bytes } = decodeDataUri(spec.file ?? assetRequired(spec.name, 'file'));
+        const ext = mime === 'application/json' ? 'json' : mime.slice(6);
+        const result = await guild.stickers.create({
+          name: spec.name, tags: spec.tags, description: spec.description ?? undefined,
+          file: { attachment: bytes, name: `sticker.${ext}` }, reason: auditReason,
+        });
+        current.push({ id: result.id, name: result.name } as APISticker);
+        await ledger.bind('stickers', key, result.id);
+      }
+    }
+  }
+
+  if (config.soundboard) {
+    const current = await fetchSounds(guild);
+    for (const [key, spec] of Object.entries(config.soundboard)) {
+      const existing = ledger.find('soundboard', key, current, (entry) => entry.sound_id, (entry) => entry.name === spec.name);
+      const emoji = emojiFields(spec.emoji, ledger);
+      const body = { name: spec.name, volume: spec.volume, ...emoji };
+      if (existing) {
+        if (existing.name !== spec.name || (spec.volume !== undefined && existing.volume !== spec.volume)
+          || (spec.emoji !== undefined && (existing.emoji_name !== emoji.emoji_name || existing.emoji_id !== emoji.emoji_id))) {
+          await rest.patch(Routes.guildSoundboardSound(guild.id, existing.sound_id), { body, reason: auditReason });
+        }
+        await ledger.bind('soundboard', key, existing.sound_id);
+      } else {
+        const sound = spec.file ?? assetRequired(spec.name, 'file');
+        const result = await rest.post(Routes.guildSoundboardSounds(guild.id), { body: { ...body, sound }, reason: auditReason }) as APISoundboardSound;
+        current.push(result);
+        await ledger.bind('soundboard', key, result.sound_id);
+      }
+    }
+  }
+}
