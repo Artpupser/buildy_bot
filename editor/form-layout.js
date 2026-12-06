@@ -8,7 +8,6 @@ export const groups = [
   ['Каналы и роли', [
     ['channels', 'Каналы и категории', 'hash'], ['roles', 'Роли', 'users'],
     ['everyone', 'Роль @everyone', 'role'],
-    ['auto-role', 'Автоназначение роли', 'auto'],
   ]],
   ['Сообщество', [
     ['welcome-screen', 'Экран приветствия', 'door'], ['onboarding', 'Онбординг', 'list'],

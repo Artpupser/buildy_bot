@@ -1,5 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { removeLegacyAutoRole } from './config.js';
 import type { Config } from './config.js';
 
 type BindingKind = 'roles' | 'channels' | 'webhooks' | 'automod' | 'emojis' | 'stickers' | 'soundboard';
@@ -11,7 +12,6 @@ export interface PostState {
 interface GuildState {
   version: 1;
   desired?: Config;
-  autoRole?: string;
   bindings: Partial<Record<BindingKind, Record<string, string>>>;
   posts: Record<string, PostState>;
   media?: Record<string, string>;
@@ -38,8 +38,11 @@ export class GuildStateStore {
     const path = join(this.directory, `${guildId}.json`);
     let data: GuildState;
     try {
-      data = JSON.parse(await readFile(path, 'utf8')) as GuildState;
-      if (data.version !== 1) throw new Error('Неподдерживаемая версия локального состояния.');
+      const stored = JSON.parse(await readFile(path, 'utf8')) as GuildState & { autoRole?: unknown };
+      if (stored.version !== 1) throw new Error('Неподдерживаемая версия локального состояния.');
+      delete stored.autoRole;
+      removeLegacyAutoRole(stored.desired);
+      data = stored;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       data = { version: 1, bindings: {}, posts: {}, replacements: {} };

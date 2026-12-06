@@ -156,7 +156,7 @@ async function validate(request: IncomingMessage, response: ServerResponse) {
   }
   try {
     const source = new TextDecoder('utf-8', { fatal: true }).decode(body);
-    materializeConfig(parseConfig(source), undefined, undefined);
+    materializeConfig(parseConfig(source));
     json(response, 200, true);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Ошибка проверки YAML.';

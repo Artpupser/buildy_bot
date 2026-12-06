@@ -2,7 +2,7 @@ import {
   AttachmentBuilder, Client, DiscordAPIError, Events, GatewayIntentBits, InteractionContextType,
   MessageFlags, PermissionFlagsBits, SlashCommandBuilder,
 } from 'discord.js';
-import type { Attachment, ChatInputCommandInteraction, GuildMember, SlashCommandSubcommandBuilder } from 'discord.js';
+import type { Attachment, ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from 'discord.js';
 import { Builder } from './builder.js';
 import { fileLimit } from './config.js';
 import { discordDownload } from './files.js';
@@ -11,11 +11,8 @@ const token = process.env.DISCORD_TOKEN?.trim();
 if (!token) throw new Error('Задайте DISCORD_TOKEN в .env.');
 const guildId = process.env.DISCORD_GUILD_ID?.trim();
 if (guildId && !/^\d{17,20}$/.test(guildId)) throw new Error('DISCORD_GUILD_ID должен быть ID сервера.');
-const memberIntent = process.env.DISCORD_MEMBER_INTENT === 'true';
-const builder = new Builder(process.env.BUILDER_DATA_DIR ?? './data', memberIntent);
-const intents = [GatewayIntentBits.Guilds];
-if (memberIntent) intents.push(GatewayIntentBits.GuildMembers);
-const client = new Client({ intents });
+const builder = new Builder(process.env.BUILDER_DATA_DIR ?? './data');
+const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 const markdownOptions = ['md1', 'md2', 'md3', 'md4', 'md5'];
 
 function withFiles(command: SlashCommandSubcommandBuilder) {
@@ -129,13 +126,6 @@ client.on(Events.InteractionCreate, (interaction) => {
   if (interaction.isChatInputCommand()) void handleCommand(interaction).catch((error: unknown) => console.error(reportError(error)));
 });
 client.on(Events.Error, (error) => console.error(error.name, error.message));
-if (memberIntent) {
-  const assign = (member: GuildMember) => void builder.autoAssign(member).catch((error: unknown) => console.error(reportError(error)));
-  client.on(Events.GuildMemberAdd, assign);
-  client.on(Events.GuildMemberUpdate, (before, after) => {
-    if (before.pending && !after.pending) assign(after);
-  });
-}
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => void client.destroy());
 }

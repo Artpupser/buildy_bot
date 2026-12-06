@@ -789,7 +789,7 @@ export function createForm(navigation, content, onChange, onError) {
     }
     if (['channels', 'roles'].includes(active) && (value === undefined || object(value))) {
       recordWorkspace(body, schema, value ?? {}, active);
-    } else if (value === undefined && active !== 'version' && active !== 'auto-role') {
+    } else if (value === undefined && active !== 'version') {
       body.classList.add('category-empty');
       body.append(element('p', '', 'Раздел пока не добавлен'));
       body.append(button('Добавить раздел', () => {

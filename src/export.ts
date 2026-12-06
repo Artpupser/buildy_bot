@@ -208,7 +208,6 @@ export async function exportLive(guild: Guild, ledger: Ledger, media: boolean): 
     version: 1, guild: guildConfig, 'virtual-roles': templates.success ? templates.data : undefined,
     everyone: everyone ? { permissions: permissionsFromMasks(everyone.permissions) } : undefined,
     roles, channels, webhooks, 'system-channels': library ? { 'static-media': library } : undefined, 'static-media': staticMedia, automod, emojis: emojiConfig, stickers: stickerConfig, soundboard: soundConfig,
-    'auto-role': ledger.data.autoRole ? roleKeys.get(ledger.data.autoRole) : saved?.['auto-role'] === null ? null : undefined,
     widget: { enabled: widget.enabled, channel: widget.channel_id ? channelKeys.get(widget.channel_id) ?? null : null },
   };
   if (live.features.includes(GuildFeature.Community)) {

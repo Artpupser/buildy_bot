@@ -1,5 +1,5 @@
 import { GuildFeature, RESTJSONErrorCodes, Routes } from 'discord.js';
-import type { Guild, GuildMember } from 'discord.js';
+import type { Guild } from 'discord.js';
 import { configSchema, materializeConfig, parseConfig, serializeConfig } from './config.js';
 import type { Config } from './config.js';
 import { exportLive } from './export.js';
@@ -8,17 +8,17 @@ import { applyCommunitySettings, applyGuildSettings, fetchGuild } from './settin
 import { GuildStateStore } from './state.js';
 import type { Ledger } from './state.js';
 import { missingDiscordObject, publishStatic } from './static.js';
-import { applyChannels, applyRoles, auditReason, fetchStructure, lookupId } from './structure.js';
+import { applyChannels, applyRoles, auditReason, fetchStructure } from './structure.js';
 
 export class Builder {
   readonly #store: GuildStateStore;
 
-  constructor(directory: string, readonly memberIntent: boolean) {
+  constructor(directory: string) {
     this.#store = new GuildStateStore(directory);
   }
 
   validate(source: string, markdown: ReadonlyMap<string, string>) {
-    return materializeConfig(parseConfig(source), markdown, this.memberIntent);
+    return materializeConfig(parseConfig(source), markdown);
   }
 
   apply(guild: Guild, config: Config, recreate: boolean) {
@@ -38,7 +38,7 @@ export class Builder {
       if (!config) throw new Error('Для этого сервера ещё нет сохранённой конфигурации.');
       const parsed = configSchema.safeParse(config);
       if (!parsed.success) throw new Error('Сохранённый YAML использует старый формат. Загрузите конфигурацию с разрешениями −1, 0 и 1.');
-      return this.#reconcile(guild, materializeConfig(parsed.data, new Map(), this.memberIntent), ledger, recreate);
+      return this.#reconcile(guild, materializeConfig(parsed.data, new Map()), ledger, recreate);
     });
   }
 
@@ -47,14 +47,6 @@ export class Builder {
       const config = saved ? ledger.data.desired : await exportLive(guild, ledger, media);
       if (!config) throw new Error('Для этого сервера ещё нет сохранённой конфигурации.');
       return serializeConfig(config);
-    });
-  }
-
-  async autoAssign(member: GuildMember) {
-    if (member.user.bot || member.pending) return;
-    await this.#store.run(member.guild.id, async (ledger) => {
-      const id = ledger.data.autoRole;
-      if (id && !member.roles.cache.has(id)) await member.roles.add(id, auditReason);
     });
   }
 
@@ -89,10 +81,6 @@ export class Builder {
         if (!missingDiscordObject(error, RESTJSONErrorCodes.UnknownChannel)) throw error;
       }
       delete ledger.data.replacements[id];
-      await ledger.save();
-    }
-    if (config['auto-role'] !== undefined) {
-      ledger.data.autoRole = config['auto-role'] ? lookupId(ledger, 'roles', config['auto-role']) : undefined;
       await ledger.save();
     }
     return removed;

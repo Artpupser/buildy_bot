@@ -199,7 +199,6 @@ export const configSchema = z.strictObject({
     name: z.string().trim().min(1).max(80).describe('Отображаемое имя создаваемого вебхука в Discord.'),
     channel: channelRef.describe('Канал назначения вебхука. Поддерживаются text, announcement, forum и media.').meta({ 'x-editor-channel-types': webhookChannelTypes }),
   })).optional().describe('Входящие вебхуки бота по стабильным ключам. Токены в конфиг не входят.'),
-  'auto-role': roleRefSchema.nullable().optional().describe('Ключ роли из roles для новых участников. Требует Server Members Intent в Discord и DISCORD_MEMBER_INTENT=true у бота. null отключает автоназначение.'),
   'welcome-screen': welcome.optional().describe('Приветствие и список ссылок, показываемые при входе на сервер.'),
   onboarding: onboarding.optional().describe('Настройки адаптации, список каналов по умолчанию и вопросы для новых участников.'),
   widget: z.strictObject({
@@ -224,10 +223,16 @@ export function resolveChannel(ref: string, config: Config): string {
   return match[0];
 }
 
+export function removeLegacyAutoRole(value: unknown): void {
+  if (typeof value === 'object' && value !== null) Reflect.deleteProperty(value, 'auto-role');
+}
+
 export function parseConfig(source: string): Config {
   const document = parseDocument(source, { version: '1.2', schema: 'core' });
   if (document.errors.length) throw new Error(document.errors[0]?.message);
-  const result = configSchema.safeParse(document.toJS({ maxAliasCount: 0 }));
+  const value: unknown = document.toJS({ maxAliasCount: 0 });
+  removeLegacyAutoRole(value);
+  const result = configSchema.safeParse(value);
   if (!result.success) {
     throw new Error(result.error.issues.slice(0, 8).map((issue) =>
       `${issue.path.join('.') || 'YAML'} — ${issue.message}`).join('\n'));
@@ -241,7 +246,7 @@ export function serializeConfig(config: Config): Buffer {
   return data;
 }
 
-export function materializeConfig(config: Config, markdown: ReadonlyMap<string, string> | undefined, memberIntent: boolean | undefined): Config {
+export function materializeConfig(config: Config, markdown?: ReadonlyMap<string, string>): Config {
   const roleRef = (ref: string) => {
     if (!Object.hasOwn(config.roles ?? {}, ref)) throw new Error(`Не объявлена роль «${ref}».`);
   };
@@ -316,10 +321,6 @@ export function materializeConfig(config: Config, markdown: ReadonlyMap<string, 
     }
   }
   for (const webhook of Object.values(config.webhooks ?? {})) declaredChannel(webhook.channel, webhookChannelTypes);
-  if (config['auto-role']) {
-    roleRef(config['auto-role']);
-    if (memberIntent === false) throw new Error('Для auto-role включите Server Members Intent в Discord и задайте DISCORD_MEMBER_INTENT=true.');
-  }
   for (const field of guildChannelFields) {
     const ref = config.guild?.[field];
     if (ref) declaredChannel(ref, field === 'afk_channel_id' ? afkChannelTypes : systemChannelTypes);
