@@ -137,10 +137,10 @@ export async function exportLive(guild: Guild, ledger: Ledger, media: boolean): 
     if (emoji.managed) continue;
     const key = ledger.key('emojis', emoji.id) ?? `emoji-${emoji.id}`;
     emojiKeys.set(emoji.id, key);
-    const ext = emoji.animated ? 'gif' : 'png';
+    const animated = emoji.animated ? '?animated=true' : '';
     emojiConfig[key] = {
-      name: emoji.name, roles: exportRoles(emoji.roles ?? []),
-      image: await asset(`/emojis/${emoji.id}.${ext}`, `image/${ext}`),
+      name: emoji.name, 'preview-id': emoji.id, roles: exportRoles(emoji.roles ?? []),
+      image: await asset(`/emojis/${emoji.id}.webp${animated}`, 'image/webp'),
     };
   }
   const emojiRef = (id?: string | null, name?: string | null) => {

@@ -13,6 +13,6 @@ COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY editor ./editor
-RUN install -d -o node -g node /app/data
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg imagemagick && rm -rf /var/lib/apt/lists/* && install -d -o node -g node /app/data
 USER node
 CMD ["node", "dist/index.js"]

@@ -7,6 +7,7 @@ import {
 } from './channels.js';
 import type { ChannelKind } from './channels.js';
 import { createRoleResolver } from './role-resolver.js';
+import { rewriteServerEmoji } from './post-emoji.js';
 import { tenorGifUrl } from './media-sources.js';
 import { permissionsSchema } from './roles.js';
 
@@ -55,7 +56,7 @@ const staticMedia = z.strictObject({
 const staticPost = z.strictObject({
   webhook: key.describe('Ключ входящего вебхука из webhooks. Он должен указывать на этот же канал.').meta({ 'x-editor-ref': 'webhooks' }),
   content: z.union([
-    z.strictObject({ text: z.string().max(200_000).describe('Текст публикации. Поддерживается Markdown Discord, до 200 000 символов.') }),
+    z.strictObject({ text: z.string().max(200_000).describe('Текст публикации. Поддерживается Markdown Discord, Unicode, разметка пользовательских эмодзи Discord и {{emoji:ключ}} для ссылки на эмодзи из emojis. До 200 000 символов.').meta({ 'x-editor-inline-emoji': true }) }),
     z.strictObject({ markdown: z.string().regex(/^[^/\\\u0000-\u001f]{1,124}\.md$/i).describe('Точное имя вложенного файла .md. Прикрепите его при вызове /builder apply.') }),
   ]).describe('Источник публикации. Укажите текст или Markdown-файл. Пустой текст допустим для публикации с медиа.'),
   media: z.array(key).max(10).optional().describe('Ключи вложений из static-media. Изображения показываются в посте, ссылки на звуки ведут в системный канал.'),
@@ -166,6 +167,7 @@ const automod = z.strictObject({
 const emoji = z.strictObject({
   name: z.string().regex(/^[a-zA-Z0-9_]{2,32}$/).describe('Имя пользовательского эмодзи из латинских букв, цифр или подчёркиваний.'),
   image: image.optional().describe('Изображение при создании эмодзи. Discord API не заменяет файл у существующего эмодзи.'),
+  'preview-id': z.string().regex(/^\d{17,20}$/).optional().describe('ID существующего эмодзи Discord для предпросмотра, когда изображение не вложено. При сборке ссылка в посте разрешается по ключу эмодзи.'),
   roles: z.array(roleRefSchema).optional().describe('Ключи ролей, которым доступен эмодзи. Пустой список снимает ограничение.'),
 });
 const sticker = z.strictObject({
@@ -300,6 +302,12 @@ export function materializeConfig(config: Config, markdown: ReadonlyMap<string, 
           throw new Error(`Прикрепите непустой файл «${post.content.markdown}» длиной до 200 000 символов.`);
         }
         post.content = { text: value };
+      }
+      if ('text' in post.content) {
+        rewriteServerEmoji(post.content.text, (ref) => {
+          if (!Object.hasOwn(config.emojis ?? {}, ref)) throw new Error(`Не объявлен эмодзи поста «${ref}».`);
+          return '';
+        });
       }
     }
   }

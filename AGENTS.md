@@ -43,5 +43,7 @@ Follow `.codex/skills/testing-skill/SKILL.md`
 | Типы каналов | Типы и доступные настройки для YAML, Discord и формы | `src/channels.ts` |
 | Перетаскивание и предпросмотр | Общий механизм выбора позиции, предпросмотр дерева и перестановка списков | `editor/reorder.js`, `editor/preview-tree.js` |
 | Статический контент | Публикации, медиатека и визуальный редактор постов | `src/static.ts`, `src/static-media.ts`, `editor/static-workspace.js` |
+| Эмодзи в постах | Разметка эмодзи и разрешение ссылок при предпросмотре и публикации | `src/post-emoji.ts` |
+| Загрузка медиа | Оптимизация файлов по назначению при загрузке в редакторе | `src/media-optimize.ts`, `editor/media-upload.js` |
 | GIF Tenor | Поиск и импорт из публичных страниц Tenor | `src/tenor.ts` |
 | Черновик и промпт редактора | Временное сохранение YAML и подготовка промпта по текущей схеме | `editor/draft-cache.js`, `editor/ai-prompt.js` |

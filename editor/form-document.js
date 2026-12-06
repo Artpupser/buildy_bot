@@ -1,4 +1,5 @@
 import { isMap, isScalar, parseDocument } from '/assets/yaml/dist/index.js';
+import { rewriteServerEmoji } from '/assets/post-emoji.js';
 import { object, schemaOptions } from './form-schema.js';
 
 const allowedKey = (key, name) => (name === 'overwrites' && key === '@everyone')
@@ -43,6 +44,9 @@ function renameReferences(draft, models, schemaTools, kind, before, after) {
     const schema = base(dereference(input));
     if (value === source && compatible[kind].includes(reference(input) ?? reference(schema))) {
       draft.setIn(path, replacement);
+    } else if (kind === 'emojis' && schema['x-editor-inline-emoji'] && typeof value === 'string') {
+      const next = rewriteServerEmoji(value, (key) => `{{emoji:${key === before ? after : key}}}`);
+      if (next !== value) draft.setIn(path, next);
     } else if (schemaOptions(schema)) {
       const variant = schemaOptions(schema).find((option) => matches(option, value));
       if (variant) inspect(variant, value, path);

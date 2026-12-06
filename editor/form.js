@@ -5,6 +5,7 @@ import { button, element, singleChoice, checkboxMenu, permissionRows } from './f
 import { createSchema, object, schemaOptions, referenceChoices, nextKey } from './form-schema.js';
 
 import { createRoleResolver } from '/assets/role-resolver.js';
+import { attachMediaUpload } from './media-upload.js';
 import { openDocument, renameRecord, writeValue } from './form-document.js';
 import { renderStaticWorkspace } from './static-workspace.js';
 import { previewTree } from './preview-tree.js';
@@ -441,22 +442,12 @@ export function createForm(navigation, content, onChange, onError) {
     if (media) {
       const file = element('input', 'media-input');
       file.type = 'file';
-      file.accept = schema.pattern.includes('audio') ? 'audio/mpeg,audio/ogg' : schema.pattern.includes('application')
-        ? 'image/png,image/gif,application/json' : 'image/png,image/jpeg,image/gif,image/webp';
       file.setAttribute('aria-label', `Загрузить файл — ${label}`);
-      file.addEventListener('change', () => {
-        const asset = file.files[0];
-        if (!asset) return;
-        if (asset.size > 6 * 1024 * 1024) return onError('Файл в Base64 превысит лимит YAML.');
-        const reader = new FileReader();
-        reader.onerror = () => onError('Не удалось прочитать файл.');
-        reader.onload = () => {
-          if (!file.isConnected || file.closest('[hidden]')) return;
-          if (!new RegExp(schema.pattern).test(reader.result)) return onError('Формат файла не поддерживается.');
-          set(path, reader.result, true);
-        };
-        reader.readAsDataURL(asset);
-      });
+      const profile = { emojis: 'emoji', stickers: 'sticker', soundboard: 'soundboard', 'static-media': 'library' }[path[0]] ?? 'guild';
+      attachMediaUpload(file, profile, (data) => {
+        if (!new RegExp(schema.pattern).test(data)) return onError('Формат файла не поддерживается.');
+        set(path, data, true);
+      }, onError);
       target.append(file);
     }
   }

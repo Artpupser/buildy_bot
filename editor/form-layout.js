@@ -48,7 +48,7 @@ export const labels = {
   mention_raid_protection_enabled: 'Защита от рейдов', custom_message: 'Текст блокировки',
   duration_seconds: 'Длительность в секундах', 'exempt-channels': 'Каналы-исключения', 'exempt-roles': 'Роли-исключения',
   invites_disabled_until: 'Приглашения отключены до', dms_disabled_until: 'Личные сообщения отключены до',
-  image: 'Изображение', tags: 'Ключевые слова', file: 'Файл', volume: 'Громкость',
+  image: 'Изображение', 'preview-id': 'ID для предпросмотра', tags: 'Ключевые слова', file: 'Файл', volume: 'Громкость',
 };
 
 export const enumLabels = {

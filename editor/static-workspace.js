@@ -2,8 +2,13 @@ import { addIcon } from './icons.js';
 import { button, checkboxMenu, element, singleChoice } from './form-controls.js';
 import { nextKey, object, referenceChoices } from './form-schema.js';
 import { renderDiscordPreview } from './discord-preview.js';
+import { discordEmojiPattern } from '/assets/post-emoji.js';
+import { attachMediaUpload } from './media-upload.js';
 
-const fileLimit = 6 * 1024 * 1024;
+const commonEmojis = [
+  ['😀', 'Улыбка'], ['😂', 'Смех'], ['❤️', 'Сердце'], ['👍', 'Нравится'], ['🎉', 'Праздник'],
+  ['🔥', 'Огонь'], ['✨', 'Искры'], ['✅', 'Готово'], ['👋', 'Привет'], ['🚀', 'Ракета'],
+];
 const formats = [
   ['Ж', 'Жирный', '**', '**'], ['К', 'Курсив', '*', '*'], ['П', 'Подчёркнутый', '__', '__'],
   ['З', 'Зачёркнутый', '~~', '~~'], ['◩', 'Спойлер', '||', '||'], ['#', 'Заголовок', '# ', '', true],
@@ -134,7 +139,7 @@ export function renderStaticWorkspace(root, tab, state, actions) {
     const count = element('span', 'post-length');
     function previewText() {
       count.textContent = `${editor.value.length.toLocaleString('ru')} символов`;
-      renderDiscordPreview(output, editor.value, media);
+      renderDiscordPreview(output, editor.value, media, root.emojis);
     }
     function editText() {
       update(() => write([...postPath, 'content'], { text: editor.value }));
@@ -157,6 +162,46 @@ export function renderStaticWorkspace(root, tab, state, actions) {
       action.setAttribute('aria-label', title);
       toolbar.append(action);
     }
+    const emojiPicker = element('details', 'post-emoji-picker');
+    emojiPicker.append(element('summary', '', 'Эмодзи'));
+    const emojiOptions = element('div', 'post-emoji-options');
+    const unicode = element('div', 'post-emoji-row');
+    function insertEmoji(value) {
+      editor.setRangeText(value, editor.selectionStart, editor.selectionEnd, 'end');
+      editor.focus();
+      editText();
+    }
+    for (const [value, label] of commonEmojis) {
+      const action = button(value, () => insertEmoji(value), undefined, 'quiet');
+      action.title = label;
+      action.setAttribute('aria-label', label);
+      unicode.append(action);
+    }
+    const emojiChoices = Object.entries(root.emojis ?? {}).map(([value, emoji]) => ({
+      value, label: emoji?.name || value,
+    }));
+    const server = singleChoice('Эмодзи сервера', emojiChoices, '', (key) => {
+      if (key) insertEmoji(`{{emoji:${key}}}`);
+      server.value = '';
+    }, { placeholder: 'Выбрать эмодзи сервера', required: true });
+    server.disabled = !emojiChoices.length;
+    const code = element('input');
+    code.placeholder = '<a:emoji:123…>';
+    code.setAttribute('aria-label', 'Код эмодзи Discord');
+    code.maxLength = 56;
+    const insertCode = () => {
+      const value = code.value.trim();
+      if (discordEmojiPattern.exec(value)?.[0] !== value) return error('Вставьте код Discord в формате <:имя:ID> или <a:имя:ID>.');
+      insertEmoji(value);
+      code.value = '';
+    };
+    code.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey) insertCode();
+    });
+    const custom = element('div', 'post-emoji-row');
+    custom.append(code, button('Вставить код', insertCode, undefined, 'quiet'));
+    emojiOptions.append(unicode, server, custom);
+    emojiPicker.append(emojiOptions);
     const markdown = element('input');
     markdown.type = 'file';
     markdown.accept = '.md,text/markdown';
@@ -175,7 +220,7 @@ export function renderStaticWorkspace(root, tab, state, actions) {
         error(issue.message);
       }
     });
-    composer.append(toolbar, editor, count, markdown);
+    composer.append(toolbar, emojiPicker, editor, count, markdown);
     editor.maxLength = 200_000;
     editor.addEventListener('input', editText);
     if (post.content?.markdown) {
@@ -325,30 +370,16 @@ export function renderStaticWorkspace(root, tab, state, actions) {
     const selection = element('div', 'static-selection');
     const file = element('input');
     file.type = 'file';
-    file.accept = 'image/png,image/jpeg,image/gif,image/webp,audio/mpeg,audio/ogg,audio/wav,.ogg,.wav';
     file.setAttribute('aria-label', 'Файл для медиатеки');
     file.disabled = !enabled;
-    file.addEventListener('change', () => {
-      const asset = file.files[0];
-      if (!asset) return;
-      if (asset.size > fileLimit) return error('Файл в Base64 превышает лимит YAML.');
-      const reader = new FileReader();
-      reader.onerror = () => error('Не удалось прочитать файл.');
-      reader.onload = () => {
-        if (!file.isConnected) return;
-        if (!/^data:(?:image\/(?:png|jpeg|gif|webp)|audio\/(?:mpeg|ogg|wav|x-wav));base64,/i.test(reader.result)) {
-          error('Формат файла не поддерживается.');
-          return;
-        }
-        const key = nextKey(library, 'asset');
-        update(() => {
-          if (!root['static-media']) write(['static-media'], {});
-          write(['static-media', key], { name: asset.name.slice(0, 100), source: { data: reader.result } });
-          state.asset = key;
-        }, true);
-      };
-      reader.readAsDataURL(asset);
-    });
+    attachMediaUpload(file, 'library', (data, asset) => {
+      const key = nextKey(library, 'asset');
+      update(() => {
+        if (!root['static-media']) write(['static-media'], {});
+        write(['static-media', key], { name: asset.name.slice(0, 100), source: { data } });
+        state.asset = key;
+      }, true);
+    }, error);
     selection.append(singleChoice('Файл медиатеки', choices, state.asset, (key) => {
       if (key) { state.asset = key; rerender(); }
     }, { required: true, placeholder: 'Выберите файл' }), file);

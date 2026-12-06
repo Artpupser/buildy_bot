@@ -1,5 +1,6 @@
 import MarkdownIt from '/assets/markdown-it.js';
 import { element } from './form-controls.js';
+import { discordEmojiPattern, serverEmojiPattern } from '/assets/post-emoji.js';
 
 const markdown = new MarkdownIt({ html: false, breaks: true, linkify: true });
 markdown.validateLink = (url) => /^https?:\/\//i.test(url);
@@ -48,6 +49,32 @@ function delimiter(marker, type, tag) {
 
 markdown.inline.ruler.before('emphasis', 'discord_underline', delimiter('__', 'underline', 'u'));
 markdown.inline.ruler.before('emphasis', 'discord_spoiler', delimiter('||', 'spoiler', 'span'));
+markdown.inline.ruler.before('autolink', 'discord_emoji', (state, silent) => {
+  const text = state.src.slice(state.pos, state.posMax);
+  const server = serverEmojiPattern.exec(text);
+  const custom = discordEmojiPattern.exec(text);
+  const match = server ?? custom;
+  if (!match) return false;
+  if (!silent) {
+    const emoji = server && Object.hasOwn(state.env.emojis, server[1]) ? state.env.emojis[server[1]] : undefined;
+    const label = ':' + (emoji?.name || server?.[1] || custom[2]) + ':';
+    const id = custom?.[3] ?? emoji?.['preview-id'];
+    const data = emoji?.image;
+    const source = /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(data)
+      ? data : /^\d{17,20}$/.test(id)
+        ? `https://cdn.discordapp.com/emojis/${id}.webp?size=48${!custom || custom[1] ? '&animated=true' : ''}` : undefined;
+    const token = state.push(source ? 'discord_emoji' : 'text', source ? 'img' : '', 0);
+    token.content = label;
+    if (source) {
+      token.attrSet('src', source);
+      token.attrSet('class', 'discord-emoji');
+      token.attrSet('alt', label);
+      token.attrSet('title', label);
+    }
+  }
+  state.pos += match[0].length;
+  return true;
+});
 markdown.block.ruler.before('blockquote', 'discord_blocks', (state, start, end, silent) => {
   const from = state.bMarks[start] + state.tShift[start];
   const line = state.src.slice(from, state.eMarks[start]);
@@ -66,13 +93,16 @@ markdown.block.ruler.before('blockquote', 'discord_blocks', (state, start, end, 
   return true;
 }, { alt: ['paragraph', 'reference', 'blockquote', 'list'] });
 
-export function renderDiscordPreview(target, text, media = []) {
+export function renderDiscordPreview(target, text, media = [], emojis = {}) {
   const body = element('div', 'discord-markdown');
-  if (text.trim()) body.innerHTML = markdown.render(text);
+  if (text.trim()) body.innerHTML = markdown.render(text, { emojis: emojis ?? {} });
   else if (!media.length) body.append(element('p', 'field-hint', 'Добавьте текст или медиа, чтобы увидеть пост.'));
   for (const link of body.querySelectorAll('a')) {
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
+  }
+  for (const emoji of body.querySelectorAll('.discord-emoji')) {
+    emoji.addEventListener('error', () => emoji.replaceWith(emoji.alt), { once: true });
   }
   for (const spoiler of body.querySelectorAll('.discord-spoiler')) {
     const reveal = () => {

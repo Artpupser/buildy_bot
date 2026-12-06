@@ -6,6 +6,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { z } from 'zod';
 import { resolveTenor, searchTenor } from './tenor.js';
 import { configSchema, fileLimit, materializeConfig, parseConfig } from './config.js';
+import { mediaInputLimit, mediaProfiles, optimizeMedia } from './media-optimize.js';
 
 type Schema = Record<string, unknown> & {
   properties?: Record<string, Schema>;
@@ -46,6 +47,7 @@ function openApiDocument() {
   };
   return {
     openapi: '3.1.0',
+    'x-editor-file-limit': fileLimit,
     info: { title: 'Конфигурация Discord Builder', version: '1' },
     paths: {
       '/api/validate': {
@@ -89,6 +91,7 @@ const files = [
   ['/form.js', 'form.js', mime.js],
   ['/static-workspace.js', 'static-workspace.js', mime.js],
   ['/discord-preview.js', 'discord-preview.js', mime.js],
+  ['/media-upload.js', 'media-upload.js', mime.js],
   ['/static-workspace.css', 'static-workspace.css', mime.css],
   ['/form-layout.js', 'form-layout.js', mime.js],
   ['/form-controls.js', 'form-controls.js', mime.js],
@@ -113,6 +116,7 @@ await Promise.all(modules.filter((entry) => entry.isFile() && entry.name.endsWit
   assets.set(`/assets/yaml/${route}`, { type: mime.js, body: await readFile(file) });
 }));
 assets.set('/assets/role-resolver.js', { type: mime.js, body: await readFile(new URL('./role-resolver.js', import.meta.url)) });
+assets.set('/assets/post-emoji.js', { type: mime.js, body: await readFile(new URL('./post-emoji.js', import.meta.url)) });
 assets.set('/assets/markdown-it.js', { type: mime.js, body: await readFile(new URL(import.meta.resolve('markdown-it/browser'))) });
 const scalar = new URL('./browser/standalone.js', import.meta.resolve('@scalar/api-reference'));
 assets.set('/scalar.js', { type: mime.js, body: await readFile(scalar) });
@@ -123,6 +127,18 @@ function json(response: ServerResponse, status: number, valid: boolean, message?
   response.end(JSON.stringify({ valid, message }));
 }
 
+async function readBody(request: IncomingMessage, limit: number) {
+  if (Number(request.headers['content-length']) > limit) return;
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > limit) return;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks, size);
+}
+
 async function validate(request: IncomingMessage, response: ServerResponse) {
   const contentType = request.headers['content-type']?.split(';')[0]?.trim().toLowerCase();
   if (!contentType || !['application/yaml', 'text/yaml', 'application/json'].includes(contentType)) {
@@ -130,26 +146,14 @@ async function validate(request: IncomingMessage, response: ServerResponse) {
     json(response, 415, false, 'Передайте YAML или JSON.');
     return;
   }
-  const tooLarge = () => {
+  const body = await readBody(request, fileLimit);
+  if (!body) {
     request.resume();
-    json(response, 413, false, 'Файл превышает 8 МБ.');
-  };
-  if (Number(request.headers['content-length']) > fileLimit) {
-    tooLarge();
+    json(response, 413, false, 'Файл превышает 8 МиБ.');
     return;
   }
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of request.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
-    size += chunk.length;
-    if (size > fileLimit) {
-      tooLarge();
-      return;
-    }
-    chunks.push(chunk);
-  }
   try {
-    const source = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, size));
+    const source = new TextDecoder('utf-8', { fatal: true }).decode(body);
     materializeConfig(parseConfig(source), undefined, undefined);
     json(response, 200, true);
   } catch (error) {
@@ -158,16 +162,53 @@ async function validate(request: IncomingMessage, response: ServerResponse) {
   }
 }
 
+let activeMediaUploads = 0;
+
+async function convertMedia(request: IncomingMessage, response: ServerResponse) {
+  const query = new URL(request.url ?? '/', 'http://editor.local').searchParams;
+  const profile = mediaProfiles.find((item) => item === query.get('profile'));
+  if (!profile || request.headers['content-type'] !== 'application/octet-stream') {
+    request.resume();
+    json(response, 415, false, 'Передайте файл и укажите назначение.');
+    return;
+  }
+  if (activeMediaUploads >= 2) {
+    request.resume();
+    json(response, 429, false, 'Редактор уже обрабатывает два файла. Повторите попытку через несколько секунд.');
+    return;
+  }
+  activeMediaUploads++;
+  try {
+    const bytes = await readBody(request, mediaInputLimit);
+    if (!bytes) {
+      request.resume();
+      json(response, 413, false, 'Исходный файл превышает 16 МиБ.');
+      return;
+    }
+    const result = await optimizeMedia(bytes, profile);
+    response.writeHead(200, { 'Content-Type': mime.json, 'Cache-Control': 'no-store' });
+    response.end(JSON.stringify(result));
+  } catch (issue) {
+    if (!request.aborted) json(response, 422, false, issue instanceof Error ? issue.message : 'Не удалось обработать медиа.');
+  } finally {
+    activeMediaUploads--;
+  }
+}
+
 async function handle(request: IncomingMessage, response: ServerResponse) {
   response.setHeader('X-Content-Type-Options', 'nosniff');
   response.setHeader('Referrer-Policy', 'no-referrer');
   response.setHeader('Content-Security-Policy', [
     "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: https://media.tenor.com https://media1.tenor.com", "media-src 'self' data:", "font-src 'self' data:", "object-src 'none'", "frame-ancestors 'self'", "base-uri 'none'",
+    "img-src 'self' data: https://cdn.discordapp.com https://media.tenor.com https://media1.tenor.com", "media-src 'self' data:", "font-src 'self' data:", "object-src 'none'", "frame-ancestors 'self'", "base-uri 'none'",
   ].join('; '));
   const path = request.url?.split('?')[0] ?? '/';
   if (path === '/api/validate' && request.method === 'POST') {
     await validate(request, response);
+    return;
+  }
+  if (path === '/api/media/optimize' && request.method === 'POST') {
+    await convertMedia(request, response);
     return;
   }
   if (request.method === 'GET' && (path === '/api/tenor/search' || path === '/api/tenor/resolve')) {
@@ -196,7 +237,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     response.end(request.method === 'HEAD' ? undefined : asset.body);
     return;
   }
-  if (asset || path === '/api/validate') {
+  if (asset || path === '/api/validate' || path === '/api/media/optimize') {
     response.setHeader('Allow', asset ? 'GET, HEAD' : 'POST');
     json(response, 405, false, 'Метод не поддерживается.');
     return;

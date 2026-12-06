@@ -18,6 +18,8 @@ const visualArea = document.querySelector('#visual-area');
 const sourceArea = document.querySelector('#source-area');
 const workspace = document.querySelector('#workspace');
 const draftStatus = document.querySelector('#draft-status');
+const sizeMeter = document.querySelector('#config-size-meter');
+const sizeLabel = document.querySelector('#config-size-label');
 const promptButton = document.querySelector('#ai-prompt');
 const promptDialog = document.querySelector('#prompt-dialog');
 const promptTask = document.querySelector('#prompt-task');
@@ -31,7 +33,10 @@ const form = createForm(
   (message) => showStatus(message, 'error'),
 );
 for (const node of document.querySelectorAll('[data-icon]')) addIcon(node, node.dataset.icon);
-const byteLimit = 8 * 1024 * 1024;
+let byteLimit = 8 * 1024 * 1024;
+const encoder = new TextEncoder();
+const sizeNumber = new Intl.NumberFormat('ru', { maximumFractionDigits: 2 });
+let sizeTimer;
 let validation;
 let lineCount = 1;
 let renderedStart = -1;
@@ -119,6 +124,21 @@ function updateSource() {
   lineCount = linePosition(source.value, source.value.length).row;
   syncScroll();
   updateCursor();
+  updateSize();
+}
+
+function formatSize(bytes) {
+  if (bytes < 1024) return sizeNumber.format(bytes) + ' Б';
+  return bytes < 1024 * 1024 ? sizeNumber.format(bytes / 1024) + ' КиБ' : sizeNumber.format(bytes / (1024 * 1024)) + ' МиБ';
+}
+
+function updateSize() {
+  const bytes = encoder.encode(source.value).byteLength;
+  sizeMeter.max = byteLimit;
+  sizeMeter.value = bytes;
+  sizeMeter.parentElement.dataset.over = String(bytes > byteLimit);
+  sizeLabel.textContent = `${formatSize(bytes)} / ${formatSize(byteLimit)}`;
+  sizeLabel.title = `${sizeNumber.format(bytes)} байт в UTF-8`;
 }
 
 function changed(message = 'Есть изменения') {
@@ -127,6 +147,10 @@ function changed(message = 'Есть изменения') {
   showStatus(message);
   scheduleSave();
   if (mode === 'yaml') updateSource();
+  else {
+    clearTimeout(sizeTimer);
+    sizeTimer = setTimeout(syncForm, 400);
+  }
 }
 
 function showMode(next) {
@@ -154,9 +178,11 @@ function loadForm() {
 }
 
 function syncForm() {
+  clearTimeout(sizeTimer);
   if (mode === 'visual') {
     const yaml = form.serialize();
     if (yaml !== undefined) source.value = yaml;
+    updateSize();
   }
 }
 
@@ -202,7 +228,7 @@ fileInput.addEventListener('change', async () => {
     return;
   }
   if (file.size > byteLimit) {
-    showStatus('Файл превышает 8 МБ.', 'error');
+    showStatus(`Файл превышает ${formatSize(byteLimit)}.`, 'error');
     return;
   }
   try {
@@ -220,7 +246,7 @@ document.querySelector('#download').addEventListener('click', () => {
   syncForm();
   const content = new Blob([source.value], { type: 'application/yaml' });
   if (content.size > byteLimit) {
-    showStatus('Файл превышает 8 МБ.', 'error');
+    showStatus(`Файл превышает ${formatSize(byteLimit)}.`, 'error');
     return;
   }
   const link = document.createElement('a');
@@ -319,6 +345,8 @@ fetch('/openapi.json').then((response) => {
   if (!response.ok) throw new Error('Схема недоступна');
   return response.json();
 }).then((document) => {
+  byteLimit = document['x-editor-file-limit'] ?? byteLimit;
+  updateSize();
   models = document.components.schemas;
   for (const name of Object.keys(models.Config.properties)) {
     if (name !== 'version') sectionSelect.add(new Option(name, name));
