@@ -434,19 +434,18 @@ export function createForm(navigation, content, onChange, onError) {
       (inlineEmoji || ['name', 'title', 'topic', 'description', 'custom_message', 'tags'].includes(field));
     if (emojiText) {
       if (field === 'topic' && ['text', 'announcement'].includes(root.channels?.[path[1]]?.type)) input.maxLength = 1024;
-      const picker = textEmojiPicker(input, { label, mode: inlineEmoji ? 'inline' : 'unicode', emojis: root.emojis, onError });
+      target.append(input, textEmojiPicker(input, { label, mode: inlineEmoji ? 'inline' : 'unicode', emojis: root.emojis }));
       if (inlineEmoji) {
         const preview = element('div', 'emoji-field-preview');
+        preview.setAttribute('aria-label', 'Предпросмотр эмодзи');
         const refresh = () => {
-          if (!picker.open) return;
-          preview.hidden = !input.value.trim();
+          preview.hidden = !/\{\{emoji:|<a?:/.test(input.value);
           if (!preview.hidden) renderDiscordPreview(preview, input.value, [], root.emojis);
         };
-        picker.append(preview);
-        picker.addEventListener('toggle', refresh);
+        target.append(preview);
         input.addEventListener('input', refresh);
+        refresh();
       }
-      target.append(input, picker);
     } else target.append(input);
     if (path.at(-1) === 'markdown') {
       const file = element('input', 'media-input');
@@ -502,12 +501,16 @@ export function createForm(navigation, content, onChange, onError) {
     }
     if (kind === 'emojis') {
       const current = element('div', 'emoji-field-current');
-      if (typeof value === 'string' && value) {
-        if (value.startsWith('@emoji:')) renderDiscordPreview(current, `{{emoji:${value.slice(7)}}}`, [], root.emojis);
-        else current.textContent = value;
-      } else current.textContent = 'Эмодзи не выбран';
+      const show = (emoji) => {
+        if (emoji?.startsWith('@emoji:')) renderDiscordPreview(current, `{{emoji:${emoji.slice(7)}}}`, [], root.emojis);
+        else current.textContent = emoji || 'Эмодзи не выбран';
+      };
+      show(value);
       target.append(current, emojiPicker({
-        label, mode: 'reference', emojis: root.emojis, choose: (emoji) => set(path, emoji, true), onError,
+        label, mode: 'reference', emojis: root.emojis, choose(emoji) {
+          set(path, emoji);
+          show(emoji);
+        },
       }));
       return;
     }

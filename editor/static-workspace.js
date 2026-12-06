@@ -158,7 +158,7 @@ export function renderStaticWorkspace(root, tab, state, actions) {
       action.setAttribute('aria-label', title);
       toolbar.append(action);
     }
-    const emojiPicker = textEmojiPicker(editor, { label: 'Текст поста', mode: 'inline', emojis: root.emojis, onError: error });
+    toolbar.append(textEmojiPicker(editor, { label: 'Текст поста', mode: 'inline', emojis: root.emojis }));
     const markdown = element('input');
     markdown.type = 'file';
     markdown.accept = '.md,text/markdown';
@@ -177,7 +177,7 @@ export function renderStaticWorkspace(root, tab, state, actions) {
         error(issue.message);
       }
     });
-    composer.append(toolbar, emojiPicker, editor, count, markdown);
+    composer.append(toolbar, editor, count, markdown);
     editor.maxLength = 200_000;
     editor.addEventListener('input', editText);
     if (post.content?.markdown) {
@@ -364,7 +364,9 @@ export function renderStaticWorkspace(root, tab, state, actions) {
       }
       update(() => remove(['static-media', state.asset]), true);
     }, 'trash', 'quiet danger');
-    surface.append(name, textEmojiPicker(name, { label: 'Название медиа', onError: error }), preview, removeAsset);
+    const nameRow = element('div', 'static-selection');
+    nameRow.append(name, textEmojiPicker(name, { label: 'Название медиа' }));
+    surface.append(nameRow, preview, removeAsset);
   }
 
   function renderSystem() {

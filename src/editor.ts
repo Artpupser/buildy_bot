@@ -92,6 +92,7 @@ const files = [
   ['/static-workspace.js', 'static-workspace.js', mime.js],
   ['/discord-preview.js', 'discord-preview.js', mime.js],
   ['/emoji-picker.js', 'emoji-picker.js', mime.js],
+  ['/assets/emoji-catalog.json', 'emoji-catalog.json', mime.json],
   ['/media-upload.js', 'media-upload.js', mime.js],
   ['/static-workspace.css', 'static-workspace.css', mime.css],
   ['/form-layout.js', 'form-layout.js', mime.js],

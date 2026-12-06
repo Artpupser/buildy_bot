@@ -308,7 +308,7 @@ async function validateSource() {
 
 validate.addEventListener('click', validateSource);
 document.addEventListener('keydown', (event) => {
-  if (!promptDialog.open && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+  if (!document.querySelector('dialog[open]') && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
     event.preventDefault();
     void validateSource();
   }

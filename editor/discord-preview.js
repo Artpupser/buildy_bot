@@ -49,6 +49,12 @@ function delimiter(marker, type, tag) {
 
 markdown.inline.ruler.before('emphasis', 'discord_underline', delimiter('__', 'underline', 'u'));
 markdown.inline.ruler.before('emphasis', 'discord_spoiler', delimiter('||', 'spoiler', 'span'));
+export function emojiImageSource(emoji, id = emoji?.['preview-id'], animated = true) {
+  const data = emoji?.image;
+  if (typeof data === 'string' && /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(data)) return data;
+  if (/^\d{17,20}$/.test(id)) return `https://cdn.discordapp.com/emojis/${id}.webp?size=48${animated ? '&animated=true' : ''}`;
+}
+
 markdown.inline.ruler.before('autolink', 'discord_emoji', (state, silent) => {
   const text = state.src.slice(state.pos, state.posMax);
   const server = serverEmojiPattern.exec(text);
@@ -58,11 +64,7 @@ markdown.inline.ruler.before('autolink', 'discord_emoji', (state, silent) => {
   if (!silent) {
     const emoji = server && Object.hasOwn(state.env.emojis, server[1]) ? state.env.emojis[server[1]] : undefined;
     const label = ':' + (emoji?.name || server?.[1] || custom[2]) + ':';
-    const id = custom?.[3] ?? emoji?.['preview-id'];
-    const data = emoji?.image;
-    const source = /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(data)
-      ? data : /^\d{17,20}$/.test(id)
-        ? `https://cdn.discordapp.com/emojis/${id}.webp?size=48${!custom || custom[1] ? '&animated=true' : ''}` : undefined;
+    const source = emojiImageSource(emoji, custom?.[3], !custom || Boolean(custom[1]));
     const token = state.push(source ? 'discord_emoji' : 'text', source ? 'img' : '', 0);
     token.content = label;
     if (source) {
