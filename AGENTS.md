@@ -44,3 +44,4 @@ Follow `.codex/skills/testing-skill/SKILL.md`
 | Перетаскивание и предпросмотр | Общий механизм выбора позиции, предпросмотр дерева и перестановка списков | `editor/reorder.js`, `editor/preview-tree.js` |
 | Статический контент | Публикации, медиатека и визуальный редактор постов | `src/static.ts`, `src/static-media.ts`, `editor/static-workspace.js` |
 | GIF Tenor | Поиск и импорт из публичных страниц Tenor | `src/tenor.ts` |
+| Черновик и промпт редактора | Временное сохранение YAML и подготовка промпта по текущей схеме | `editor/draft-cache.js`, `editor/ai-prompt.js` |

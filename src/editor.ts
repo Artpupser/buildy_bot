@@ -84,6 +84,8 @@ const files = [
   ['/', 'index.html', mime.html],
   ['/editor.css', 'editor.css', mime.css],
   ['/editor.js', 'editor.js', mime.js],
+  ['/draft-cache.js', 'draft-cache.js', mime.js],
+  ['/ai-prompt.js', 'ai-prompt.js', mime.js],
   ['/form.js', 'form.js', mime.js],
   ['/static-workspace.js', 'static-workspace.js', mime.js],
   ['/discord-preview.js', 'discord-preview.js', mime.js],

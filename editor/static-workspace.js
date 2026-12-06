@@ -3,10 +3,6 @@ import { button, checkboxMenu, element, singleChoice } from './form-controls.js'
 import { nextKey, object, referenceChoices } from './form-schema.js';
 import { renderDiscordPreview } from './discord-preview.js';
 
-const tabs = [
-  ['posts', 'Посты', 'list'], ['tenor', 'GIF из Tenor', 'smile'],
-  ['library', 'Медиатека', 'sticker'], ['system', 'Виртуальные системные каналы', 'server'],
-];
 const fileLimit = 6 * 1024 * 1024;
 const formats = [
   ['Ж', 'Жирный', '**', '**'], ['К', 'Курсив', '*', '*'], ['П', 'Подчёркнутый', '__', '__'],
@@ -39,22 +35,9 @@ function tenorPage(query) {
   return `https://tenor.com/search/${encodeURIComponent(slug)}-gifs`;
 }
 
-export function renderStaticWorkspace(root, state, actions) {
-  const { write, remove, update, rerender, error } = actions;
+export function renderStaticWorkspace(root, tab, state, actions) {
+  const { write, remove, update, rerender, openSection, error } = actions;
   const wrap = element('div', 'static-workspace');
-  const nav = element('div', 'static-tabs');
-  nav.setAttribute('role', 'group');
-  nav.setAttribute('aria-label', 'Статический контент');
-  for (const [key, label, icon] of tabs) {
-    const selector = button(label, () => {
-      state.tab = key;
-      rerender();
-    }, icon);
-    selector.setAttribute('aria-pressed', String(state.tab === key));
-    selector.dataset.staticTab = key;
-    nav.append(selector);
-  }
-  wrap.append(nav);
   const surface = element('div', 'static-surface');
   wrap.append(surface);
   const channels = postChannelChoices(root);
@@ -80,8 +63,8 @@ export function renderStaticWorkspace(root, state, actions) {
         write(['static-media', key], source);
       }
       write([...postPath, 'media'], items);
-      state.tab = 'posts';
-    }, true);
+    });
+    openSection('posts');
   }
 
   function postSelector() {
@@ -284,8 +267,8 @@ export function renderStaticWorkspace(root, state, actions) {
         if ((post.media?.length ?? 0) + items.length > 10) return error('В одном посте можно добавить до 10 медиа.');
         update(() => {
           write([...postPath, 'gifs'], items);
-          state.tab = 'posts';
-        }, true);
+        });
+        openSection('posts');
       }
     }
     function saveGif(item) {
@@ -296,8 +279,8 @@ export function renderStaticWorkspace(root, state, actions) {
           write(['static-media', key], source);
         }
         state.asset = key;
-        state.tab = 'library';
-      }, true);
+      });
+      openSection('library');
     }
     searchForm.addEventListener('submit', (event) => {
       event.preventDefault();
@@ -335,7 +318,7 @@ export function renderStaticWorkspace(root, state, actions) {
     const enabled = Boolean(root['system-channels']?.['static-media']);
     if (!enabled) {
       surface.append(element('p', 'field-hint', 'Назначьте текстовый канал для загрузки файлов.'),
-        button('Настроить системный канал', () => { state.tab = 'system'; rerender(); }, 'server', 'primary'));
+        button('Настроить системный канал', () => openSection('system'), 'server', 'primary'));
     }
     const choices = Object.entries(library).map(([value, item]) => ({ value, label: item.name || value }));
     if (!Object.hasOwn(library, state.asset)) state.asset = choices[0]?.value;
@@ -415,6 +398,6 @@ export function renderStaticWorkspace(root, state, actions) {
   }
 
   const render = { posts: renderPosts, tenor: renderTenor, library: renderLibrary, system: renderSystem };
-  (render[state.tab] ?? renderPosts)();
+  render[tab]();
   return wrap;
 }

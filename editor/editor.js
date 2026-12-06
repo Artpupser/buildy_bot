@@ -1,6 +1,8 @@
 import { createForm } from './form.js';
 import { addIcon } from './icons.js';
 import { createSchema } from './form-schema.js';
+import { openDraftCache } from './draft-cache.js';
+import { buildConfigPrompt } from './ai-prompt.js';
 
 const source = document.querySelector('#source');
 const gutter = document.querySelector('#gutter');
@@ -15,6 +17,12 @@ const yamlMode = document.querySelector('#yaml-mode');
 const visualArea = document.querySelector('#visual-area');
 const sourceArea = document.querySelector('#source-area');
 const workspace = document.querySelector('#workspace');
+const draftStatus = document.querySelector('#draft-status');
+const promptButton = document.querySelector('#ai-prompt');
+const promptDialog = document.querySelector('#prompt-dialog');
+const promptTask = document.querySelector('#prompt-task');
+const promptOutput = document.querySelector('#prompt-output');
+const promptStatus = document.querySelector('#prompt-status');
 let mode = 'yaml';
 const form = createForm(
   document.querySelector('#form-navigation'),
@@ -29,6 +37,49 @@ let lineCount = 1;
 let renderedStart = -1;
 let renderedCount = 0;
 let models = {};
+
+let cache;
+let restored;
+let saveTimer;
+let saveRevision = 0;
+try {
+  cache = await openDraftCache();
+  restored = await cache.restore();
+  if (restored) {
+    source.value = restored.yaml;
+    fileName.textContent = restored.name;
+    draftStatus.textContent = 'Черновик восстановлен';
+  }
+} catch {
+  cache = undefined;
+  draftStatus.textContent = 'Автосохранение недоступно';
+}
+
+function scheduleSave() {
+  if (!cache) return;
+  clearTimeout(saveTimer);
+  draftStatus.textContent = 'Сохраняем черновик…';
+  saveRevision++;
+  saveTimer = setTimeout(flushDraft, 400);
+}
+
+function flushDraft() {
+  if (saveTimer === undefined) return;
+  clearTimeout(saveTimer);
+  saveTimer = undefined;
+  syncForm();
+  const revision = saveRevision;
+  cache.save({ yaml: source.value, name: fileName.textContent, mode }).then(() => {
+    if (revision === saveRevision) draftStatus.textContent = 'Черновик сохранён';
+  }).catch(() => {
+    if (revision === saveRevision) draftStatus.textContent = 'Черновик не сохранился';
+  });
+}
+
+window.addEventListener('pagehide', flushDraft);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') flushDraft();
+});
 
 function showStatus(message, kind = '') {
   status.textContent = message;
@@ -74,6 +125,7 @@ function changed(message = 'Есть изменения') {
   validation?.abort();
   validate.disabled = false;
   showStatus(message);
+  scheduleSave();
   if (mode === 'yaml') updateSource();
 }
 
@@ -109,12 +161,13 @@ function syncForm() {
 }
 
 visualMode.addEventListener('click', () => {
-  if (mode !== 'visual') loadForm();
+  if (mode !== 'visual' && loadForm()) scheduleSave();
 });
 yamlMode.addEventListener('click', () => {
   if (mode === 'visual') {
     syncForm();
     showMode('yaml');
+    scheduleSave();
   }
 });
 
@@ -179,6 +232,29 @@ document.querySelector('#download').addEventListener('click', () => {
   showStatus('Файл скачан', 'success');
 });
 
+function refreshPrompt() {
+  promptOutput.value = buildConfigPrompt(promptTask.value, source.value, models);
+  promptStatus.textContent = '';
+}
+
+promptButton.addEventListener('click', () => {
+  syncForm();
+  refreshPrompt();
+  promptDialog.showModal();
+  promptTask.focus();
+});
+promptTask.addEventListener('input', refreshPrompt);
+document.querySelector('#copy-prompt').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(promptOutput.value);
+    promptStatus.textContent = 'Промпт скопирован';
+  } catch {
+    promptOutput.focus();
+    promptOutput.select();
+    promptStatus.textContent = 'Промпт выделен для копирования';
+  }
+});
+
 async function validateSource() {
   syncForm();
   validation?.abort();
@@ -206,7 +282,7 @@ async function validateSource() {
 
 validate.addEventListener('click', validateSource);
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+  if (!promptDialog.open && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
     event.preventDefault();
     void validateSource();
   }
@@ -249,7 +325,8 @@ fetch('/openapi.json').then((response) => {
   }
   sectionSelect.disabled = false;
   visualMode.disabled = false;
-  if (source.value === 'version: 1\n') loadForm();
+  promptButton.disabled = false;
+  if (saveRevision === 0 && (restored ? restored.mode === 'visual' : source.value === 'version: 1\n')) loadForm();
 }).catch(() => showStatus('Не удалось загрузить схему разделов.', 'error'));
 
 updateSource();

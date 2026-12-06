@@ -23,6 +23,7 @@
         <input type="file" id="file-input" accept=".yml,.yaml,application/yaml,text/yaml" hidden>
         <button id="new" type="button" data-icon="plus">Новый</button>
         <button id="open" type="button" data-icon="folder">Открыть YAML</button>
+        <button id="ai-prompt" type="button" data-icon="auto" disabled>Промпт для AI</button>
         <button id="download" type="button" class="primary" data-icon="download">Скачать YAML</button>
       </div>
     </div>
@@ -54,6 +55,7 @@
         </div>
         <div class="panel-footer">
           <span id="status" role="status" aria-live="polite">Готов к редактированию</span>
+          <span id="draft-status" class="draft-status" aria-live="polite"></span>
           <span id="cursor" class="cursor" aria-hidden="true">1:1</span>
         </div>
       </section>
@@ -66,5 +68,19 @@
       </section>
     </div>
   </main>
+  <dialog id="prompt-dialog" class="prompt-dialog" aria-labelledby="prompt-title">
+    <div class="prompt-header">
+      <h2 id="prompt-title">Промпт для AI-агента</h2>
+      <form method="dialog"><button type="submit">Закрыть</button></form>
+    </div>
+    <label for="prompt-task">Что заполнить в конфиге?</label>
+    <textarea id="prompt-task" rows="3" maxlength="4000" placeholder="Например, добавь раздел приветствия и настрой роли"></textarea>
+    <label for="prompt-output">Готовый промпт с текущим YAML и схемой</label>
+    <textarea id="prompt-output" rows="10" readonly spellcheck="false"></textarea>
+    <div class="prompt-actions">
+      <button id="copy-prompt" type="button" class="primary">Скопировать промпт</button>
+      <span id="prompt-status" role="status"></span>
+    </div>
+  </dialog>
 </body>
 </html>

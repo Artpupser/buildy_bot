@@ -1,6 +1,6 @@
 import { isMap, isSeq } from '/assets/yaml/dist/index.js';
 import { addIcon } from './icons.js';
-import { groups, labels, recordNames, choiceLabel, channelTemplates, newRecordNames } from './form-layout.js';
+import { groups, staticSections, labels, recordNames, choiceLabel, channelTemplates, newRecordNames } from './form-layout.js';
 import { button, element, singleChoice, checkboxMenu, permissionRows } from './form-controls.js';
 import { createSchema, object, schemaOptions, referenceChoices, nextKey } from './form-schema.js';
 
@@ -23,7 +23,7 @@ export function createForm(navigation, content, onChange, onError) {
   let schemaTools;
   let selectedChannel;
   let selectedRole;
-  const staticState = { tab: 'posts' };
+  const staticState = {};
   let roleResolver;
   const collapsedChannels = new Set();
   const openMenus = new Map();
@@ -701,8 +701,7 @@ export function createForm(navigation, content, onChange, onError) {
         editor.append(button('Статические посты', () => {
           staticState.channel = selected;
           staticState.post = undefined;
-          staticState.tab = 'posts';
-          navigate('static-content');
+          navigate('content-posts');
         }, 'list', 'quiet'));
       }
       editor.append(button('Убрать из конфига', () => update(() => {
@@ -729,18 +728,17 @@ export function createForm(navigation, content, onChange, onError) {
     root = draft.toJS({ maxAliasCount: 0 }) ?? {};
     roleResolver = createRoleResolver(root['virtual-roles']);
     const properties = models.Config.properties;
-    const dedicated = new Set(['static-content', 'system-channels', 'static-media']);
-    if (!Object.hasOwn(properties, active) && active !== 'static-content') active = 'version';
+    if (!Object.hasOwn(properties, active) && !Object.hasOwn(staticSections, active)) active = 'version';
     const sections = groups.flatMap(([, sections]) => sections);
     const section = sections.find(([key]) => key === active) ?? [active, active, 'grid'];
-    const extra = Object.keys(properties).filter((key) => !dedicated.has(key) && !sections.some(([id]) => id === key));
+    const extra = Object.keys(properties).filter((key) => !sections.some(([id]) => id === key));
     const menu = extra.length ? [...groups, ['Другие настройки', extra.map((key) => [key, key, 'grid'])]] : groups;
     navigation.replaceChildren();
     for (const [heading, entries] of menu) {
       const group = element('div', 'navigation-group');
       group.append(element('h3', '', heading));
       for (const [key, label, glyph] of entries) {
-        if (!Object.hasOwn(properties, key) && key !== 'static-content') continue;
+        if (!Object.hasOwn(properties, key) && !Object.hasOwn(staticSections, key)) continue;
         const item = button(label, () => navigate(key), glyph, 'navigation-item');
         item.dataset.section = key;
         if (Object.hasOwn(root, key)) {
@@ -763,9 +761,10 @@ export function createForm(navigation, content, onChange, onError) {
     content.replaceChildren(heading);
     const body = element('div', 'category-body');
     content.append(body);
-    if (active === 'static-content') {
-      body.append(renderStaticWorkspace(root, staticState, {
+    if (Object.hasOwn(staticSections, active)) {
+      body.append(renderStaticWorkspace(root, staticSections[active], staticState, {
         write, remove: (path) => draft.deleteIn(path), update, rerender: render, error: onError,
+        openSection: (tab) => navigate(Object.keys(staticSections).find((key) => staticSections[key] === tab)),
       }));
       return;
     }
@@ -815,7 +814,7 @@ export function createForm(navigation, content, onChange, onError) {
       selectedChannel = undefined;
       selectedRole = undefined;
       staticState.request?.abort();
-      Object.assign(staticState, { tab: 'posts', channel: undefined, post: undefined, asset: undefined, results: undefined, query: undefined });
+      Object.assign(staticState, { channel: undefined, post: undefined, asset: undefined, results: undefined, query: undefined });
       dirty = false;
       render();
     },

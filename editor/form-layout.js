@@ -1,3 +1,5 @@
+export const staticSections = { 'content-posts': 'posts', 'content-tenor': 'tenor', 'static-media': 'library', 'system-channels': 'system' };
+
 export const groups = [
   ['Сервер', [
     ['guild', 'Профиль и настройки', 'server'], ['widget', 'Виджет', 'grid'],
@@ -5,16 +7,20 @@ export const groups = [
   ]],
   ['Каналы и роли', [
     ['channels', 'Каналы и категории', 'hash'], ['roles', 'Роли', 'users'],
-    ['virtual-roles', 'Виртуальные роли', 'layers'], ['everyone', 'Роль @everyone', 'role'],
+    ['everyone', 'Роль @everyone', 'role'],
     ['auto-role', 'Автоназначение роли', 'auto'],
   ]],
   ['Сообщество', [
     ['welcome-screen', 'Экран приветствия', 'door'], ['onboarding', 'Онбординг', 'list'],
     ['webhooks', 'Вебхуки', 'link'],
   ]],
-  ['Контент', [['static-content', 'Статический контент', 'list']]],
-  ['Медиа', [
-    ['emojis', 'Эмодзи', 'smile'], ['stickers', 'Стикеры', 'sticker'], ['soundboard', 'Звуковая панель', 'sound'],
+  ['Контент', [
+    ['content-posts', 'Посты', 'list'], ['content-tenor', 'GIF из Tenor', 'smile'],
+    ['static-media', 'Медиатека', 'folder'], ['emojis', 'Эмодзи', 'smile'],
+    ['soundboard', 'Звуковая панель', 'sound'], ['stickers', 'Стикеры', 'sticker'],
+  ]],
+  ['Виртуализация', [
+    ['virtual-roles', 'Виртуальные роли', 'layers'], ['system-channels', 'Виртуальные системные каналы', 'server'],
   ]],
   ['Файл', [['version', 'Версия формата', 'code']]],
 ];

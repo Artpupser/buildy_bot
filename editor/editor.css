@@ -544,3 +544,29 @@ button:has(> .icon), h2:has(> .icon) {
 
 .role-swatch { width: 9px; height: 9px; flex: 0 0 9px; border-radius: 50%; border: 1px solid #838ba4; }
 .channel-select:has(.role-swatch) > .icon { display: none; }
+
+.draft-status { margin-left: auto; text-align: right; }
+.prompt-dialog {
+  width: min(660px, calc(100vw - 26px));
+  max-height: calc(100dvh - 26px);
+  padding: clamp(12px, 3vw, 22px);
+  background: #181c28;
+  color: #eef0fb;
+  border: 1px solid #444d69;
+  border-radius: 12px;
+}
+.prompt-dialog::backdrop { background: #090b12bb; }
+.prompt-header, .prompt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.prompt-header { justify-content: space-between; margin-bottom: 14px; }
+.prompt-header h2 { margin: 0; font-size: 1.15rem; }
+.prompt-dialog label { display: block; margin: 10px 0 5px; font-size: .83rem; }
+.prompt-dialog textarea {
+  width: 100%;
+  border: 1px solid #3b4259;
+  border-radius: 6px;
+  background: #101520;
+  padding: 8px;
+  resize: vertical;
+}
+.prompt-actions { margin-top: 12px; }
+#prompt-status { color: var(--muted); font-size: .82rem; }
