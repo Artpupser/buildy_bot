@@ -1,6 +1,6 @@
 import MarkdownIt from '/assets/markdown-it.js';
 import { element } from './form-controls.js';
-import { discordEmojiPattern, serverEmojiPattern } from '/assets/post-emoji.js';
+import { discordEmojiPattern, serverEmojiPattern } from '/assets/inline-emoji.js';
 
 const markdown = new MarkdownIt({ html: false, breaks: true, linkify: true });
 markdown.validateLink = (url) => /^https?:\/\//i.test(url);

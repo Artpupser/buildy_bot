@@ -3,7 +3,7 @@ import type { Guild, GuildMember } from 'discord.js';
 import { configSchema, materializeConfig, parseConfig, serializeConfig } from './config.js';
 import type { Config } from './config.js';
 import { exportLive } from './export.js';
-import { applyExpressions } from './expressions.js';
+import { applyExpressions, applyGuildEmojis } from './expressions.js';
 import { applyCommunitySettings, applyGuildSettings, fetchGuild } from './settings.js';
 import { GuildStateStore } from './state.js';
 import type { Ledger } from './state.js';
@@ -61,13 +61,21 @@ export class Builder {
   async #reconcile(guild: Guild, config: Config, ledger: Ledger, recreate: boolean) {
     const [current, snapshot] = await Promise.all([fetchGuild(guild), fetchStructure(guild)]);
     await applyRoles(guild, config, ledger, snapshot.roles);
+    const renderEmoji = await applyGuildEmojis(guild, config, ledger);
+    const topics = new Map(Object.entries(config.channels ?? {}).flatMap(([key, spec]) => {
+      if (spec.topic === undefined) return [];
+      const topic = spec.topic === null ? null : renderEmoji(spec.topic);
+      const limit = spec.type === 'text' || spec.type === 'announcement' ? 1024 : 4096;
+      if (topic && topic.length > limit) throw new Error(`Тема канала «${key}» с эмодзи превышает ${limit} символов.`);
+      return [[key, topic] as const];
+    }));
     const enablingCommunity = config.guild?.features?.includes('COMMUNITY') && !current.features.includes(GuildFeature.Community);
-    await applyChannels(guild, config, ledger, snapshot.channels, recreate, current, enablingCommunity ? 'base' : undefined);
+    await applyChannels(guild, config, ledger, snapshot.channels, topics, recreate, current, enablingCommunity ? 'base' : undefined);
     await applyGuildSettings(guild, config, ledger, current);
-    if (enablingCommunity) await applyChannels(guild, config, ledger, snapshot.channels, recreate, current, 'community');
+    if (enablingCommunity) await applyChannels(guild, config, ledger, snapshot.channels, topics, recreate, current, 'community');
     await applyExpressions(guild, config, ledger);
     await applyCommunitySettings(guild, config, ledger);
-    await publishStatic(guild, config, ledger);
+    await publishStatic(guild, config, ledger, renderEmoji);
     const pending = Object.keys(ledger.data.replacements);
     if (pending.length && !recreate) {
       throw new Error('Для удаления заменённых каналов завершите восстановление с recreate:true.');

@@ -2,6 +2,7 @@ import { Routes } from 'discord.js';
 import type { APIEmoji, APISoundboardSound, APISticker, Guild } from 'discord.js';
 import type { Config } from './config.js';
 import { decodeDataUri } from './files.js';
+import { inlineEmojiRenderer } from './inline-emoji.js';
 import { emojiFields } from './settings.js';
 import type { Ledger } from './state.js';
 import { auditReason, lookupId } from './structure.js';
@@ -21,28 +22,35 @@ function assetRequired(name: string, field: string): never {
   throw new Error(`Объект «${name}» отсутствует. Для создания требуется поле ${field} с файлом в формате data URI.`);
 }
 
-export async function applyExpressions(guild: Guild, config: Config, ledger: Ledger) {
+export async function applyGuildEmojis(guild: Guild, config: Config, ledger: Ledger) {
   const rest = guild.client.rest;
-
-  if (config.emojis) {
-    const current = await fetchEmojis(guild);
-    for (const [key, spec] of Object.entries(config.emojis)) {
-      const existing = ledger.find('emojis', key, current.filter((entry) => !entry.managed), (entry) => entry.id, (entry) => entry.name === spec.name);
-      const roles = spec.roles?.map((ref) => lookupId(ledger, 'roles', ref));
-      const body = { name: spec.name, roles };
-      if (existing) {
-        if (existing.name !== spec.name || (roles && [...(existing.roles ?? [])].sort().join() !== [...roles].sort().join())) {
-          await rest.patch(Routes.guildEmoji(guild.id, existing.id), { body, reason: auditReason });
-        }
-        await ledger.bind('emojis', key, existing.id);
-      } else {
-        const image = spec.image ?? assetRequired(spec.name, 'image');
-        const result = await rest.post(Routes.guildEmojis(guild.id), { body: { ...body, image }, reason: auditReason }) as typeof current[number];
-        current.push(result);
-        await ledger.bind('emojis', key, result.id);
+  const entries = Object.entries(config.emojis ?? {});
+  const current = entries.length ? await fetchEmojis(guild) : [];
+  const resolved = new Map<string, typeof current[number]>();
+  for (const [key, spec] of entries) {
+    const existing = ledger.find('emojis', key, current.filter((entry) => !entry.managed), (entry) => entry.id, (entry) => entry.name === spec.name);
+    const roles = spec.roles?.map((ref) => lookupId(ledger, 'roles', ref));
+    const body = { name: spec.name, roles };
+    let emoji: typeof current[number];
+    if (!existing) {
+      const image = spec.image ?? assetRequired(spec.name, 'image');
+      emoji = await rest.post(Routes.guildEmojis(guild.id), { body: { ...body, image }, reason: auditReason }) as typeof current[number];
+      current.push(emoji);
+    } else {
+      emoji = existing;
+      if (existing.name !== spec.name || (roles && [...(existing.roles ?? [])].sort().join() !== [...roles].sort().join())) {
+        emoji = await rest.patch(Routes.guildEmoji(guild.id, existing.id), { body, reason: auditReason }) as typeof current[number];
+        current[current.indexOf(existing)] = emoji;
       }
     }
+    resolved.set(key, emoji);
+    await ledger.bind('emojis', key, emoji.id);
   }
+  return inlineEmojiRenderer((key) => resolved.get(key));
+}
+
+export async function applyExpressions(guild: Guild, config: Config, ledger: Ledger) {
+  const rest = guild.client.rest;
 
   if (config.stickers) {
     const current = await fetchStickers(guild);

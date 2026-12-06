@@ -6,6 +6,8 @@ import { createSchema, object, schemaOptions, referenceChoices, nextKey } from '
 
 import { createRoleResolver } from '/assets/role-resolver.js';
 import { attachMediaUpload } from './media-upload.js';
+import { emojiPicker, textEmojiPicker } from './emoji-picker.js';
+import { renderDiscordPreview } from './discord-preview.js';
 import { openDocument, renameRecord, writeValue } from './form-document.js';
 import { renderStaticWorkspace } from './static-workspace.js';
 import { previewTree } from './preview-tree.js';
@@ -372,12 +374,13 @@ export function createForm(navigation, content, onChange, onError) {
     }, inherited));
   }
 
-  function inputControl(target, schema, path, value, label) {
+  function inputControl(target, schema, source, path, value, label) {
     const choices = schema.enum ?? (Object.hasOwn(schema, 'const') ? [schema.const] : null);
     const number = schema.type === 'integer' || schema.type === 'number';
     const bool = schema.type === 'boolean';
     const media = schema.pattern?.startsWith('^data:');
-    const multiline = ['topic', 'text', 'description'].includes(path.at(-1));
+    const field = path.at(-1);
+    const multiline = ['topic', 'text', 'description'].includes(field);
     const color = path.at(-1) === 'color';
     const dateTime = schema.format === 'date-time';
     const input = element(choices ? 'select' : multiline ? 'textarea' : 'input', 'form-input');
@@ -426,7 +429,25 @@ export function createForm(navigation, content, onChange, onError) {
         } else if (!number || Number.isFinite(input.valueAsNumber)) set(path, number ? input.valueAsNumber : input.value);
       });
     }
-    target.append(input);
+    const inlineEmoji = source['x-editor-inline-emoji'] || schema['x-editor-inline-emoji'];
+    const emojiText = schema.type === 'string' && !choices && !schema.pattern && !schema.format &&
+      (inlineEmoji || ['name', 'title', 'topic', 'description', 'custom_message', 'tags'].includes(field));
+    if (emojiText) {
+      if (field === 'topic' && ['text', 'announcement'].includes(root.channels?.[path[1]]?.type)) input.maxLength = 1024;
+      const picker = textEmojiPicker(input, { label, mode: inlineEmoji ? 'inline' : 'unicode', emojis: root.emojis, onError });
+      if (inlineEmoji) {
+        const preview = element('div', 'emoji-field-preview');
+        const refresh = () => {
+          if (!picker.open) return;
+          preview.hidden = !input.value.trim();
+          if (!preview.hidden) renderDiscordPreview(preview, input.value, [], root.emojis);
+        };
+        picker.append(preview);
+        picker.addEventListener('toggle', refresh);
+        input.addEventListener('input', refresh);
+      }
+      target.append(input, picker);
+    } else target.append(input);
     if (path.at(-1) === 'markdown') {
       const file = element('input', 'media-input');
       file.type = 'file';
@@ -480,24 +501,14 @@ export function createForm(navigation, content, onChange, onError) {
       }
     }
     if (kind === 'emojis') {
-      options.push(...['✅', '👋', '📌', '⭐', '🎉', '📢', '💬', '📚'].map((value) => ({ value, label: value })));
-      options.push({ value: '__custom__', label: 'Другой эмодзи' });
-      const custom = value && !value.startsWith('@emoji:') && !options.some((option) => option.value === value);
-      const entry = element('input');
-      entry.setAttribute('aria-label', `Другой эмодзи — ${label}`);
-      entry.placeholder = 'Вставьте эмодзи';
-      entry.hidden = !custom;
-      entry.value = custom ? value : '';
-      entry.addEventListener('input', () => {
-        if (entry.value) set(path, entry.value);
-      });
-      target.append(singleChoice(label, options, custom ? '__custom__' : value, (key) => {
-        if (key === '__custom__') {
-          entry.hidden = false;
-          entry.focus();
-        } else if (key) set(path, key, true);
-        else update(() => draft.deleteIn(path), true);
-      }), entry);
+      const current = element('div', 'emoji-field-current');
+      if (typeof value === 'string' && value) {
+        if (value.startsWith('@emoji:')) renderDiscordPreview(current, `{{emoji:${value.slice(7)}}}`, [], root.emojis);
+        else current.textContent = value;
+      } else current.textContent = 'Эмодзи не выбран';
+      target.append(current, emojiPicker({
+        label, mode: 'reference', emojis: root.emojis, choose: (emoji) => set(path, emoji, true), onError,
+      }));
       return;
     }
     if (array) {
@@ -575,7 +586,7 @@ export function createForm(navigation, content, onChange, onError) {
     } else if (schema.type === 'array' || schema.type === 'object') {
       collection(target, schema, path, value);
     } else {
-      inputControl(target, schema, path, value, label);
+      inputControl(target, schema, source, path, value, label);
     }
   }
 

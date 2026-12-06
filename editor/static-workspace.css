@@ -18,12 +18,6 @@
   align-items: start;
 }
 .post-composer { display: grid; min-width: 0; gap: 7px; }
-.post-emoji-picker { padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }
-.post-emoji-picker summary { cursor: pointer; font-size: .82rem; }
-.post-emoji-options { display: grid; gap: 6px; margin-top: 6px; }
-.post-emoji-row { display: flex; flex-wrap: wrap; gap: 4px; }
-.post-emoji-row input { flex: 1 1 130px; min-width: 0; }
-.post-emoji-row button { padding: 3px 7px; }
 .composer-toolbar { display: flex; flex-wrap: wrap; gap: 4px; padding: 5px; background: #222738; border-radius: 6px; }
 .composer-toolbar .quiet {
   flex: 0 0 auto;

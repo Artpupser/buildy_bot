@@ -1,5 +1,5 @@
 import { fileLimit } from './config.js';
-import { discordEmojiPattern } from './post-emoji.js';
+import { discordEmojiPattern } from './inline-emoji.js';
 
 export async function discordDownload(value: string, limit = fileLimit): Promise<Buffer> {
   const url = new URL(value);

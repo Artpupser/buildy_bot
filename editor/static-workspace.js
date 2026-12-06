@@ -2,13 +2,9 @@ import { addIcon } from './icons.js';
 import { button, checkboxMenu, element, singleChoice } from './form-controls.js';
 import { nextKey, object, referenceChoices } from './form-schema.js';
 import { renderDiscordPreview } from './discord-preview.js';
-import { discordEmojiPattern } from '/assets/post-emoji.js';
+import { textEmojiPicker } from './emoji-picker.js';
 import { attachMediaUpload } from './media-upload.js';
 
-const commonEmojis = [
-  ['😀', 'Улыбка'], ['😂', 'Смех'], ['❤️', 'Сердце'], ['👍', 'Нравится'], ['🎉', 'Праздник'],
-  ['🔥', 'Огонь'], ['✨', 'Искры'], ['✅', 'Готово'], ['👋', 'Привет'], ['🚀', 'Ракета'],
-];
 const formats = [
   ['Ж', 'Жирный', '**', '**'], ['К', 'Курсив', '*', '*'], ['П', 'Подчёркнутый', '__', '__'],
   ['З', 'Зачёркнутый', '~~', '~~'], ['◩', 'Спойлер', '||', '||'], ['#', 'Заголовок', '# ', '', true],
@@ -162,46 +158,7 @@ export function renderStaticWorkspace(root, tab, state, actions) {
       action.setAttribute('aria-label', title);
       toolbar.append(action);
     }
-    const emojiPicker = element('details', 'post-emoji-picker');
-    emojiPicker.append(element('summary', '', 'Эмодзи'));
-    const emojiOptions = element('div', 'post-emoji-options');
-    const unicode = element('div', 'post-emoji-row');
-    function insertEmoji(value) {
-      editor.setRangeText(value, editor.selectionStart, editor.selectionEnd, 'end');
-      editor.focus();
-      editText();
-    }
-    for (const [value, label] of commonEmojis) {
-      const action = button(value, () => insertEmoji(value), undefined, 'quiet');
-      action.title = label;
-      action.setAttribute('aria-label', label);
-      unicode.append(action);
-    }
-    const emojiChoices = Object.entries(root.emojis ?? {}).map(([value, emoji]) => ({
-      value, label: emoji?.name || value,
-    }));
-    const server = singleChoice('Эмодзи сервера', emojiChoices, '', (key) => {
-      if (key) insertEmoji(`{{emoji:${key}}}`);
-      server.value = '';
-    }, { placeholder: 'Выбрать эмодзи сервера', required: true });
-    server.disabled = !emojiChoices.length;
-    const code = element('input');
-    code.placeholder = '<a:emoji:123…>';
-    code.setAttribute('aria-label', 'Код эмодзи Discord');
-    code.maxLength = 56;
-    const insertCode = () => {
-      const value = code.value.trim();
-      if (discordEmojiPattern.exec(value)?.[0] !== value) return error('Вставьте код Discord в формате <:имя:ID> или <a:имя:ID>.');
-      insertEmoji(value);
-      code.value = '';
-    };
-    code.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey) insertCode();
-    });
-    const custom = element('div', 'post-emoji-row');
-    custom.append(code, button('Вставить код', insertCode, undefined, 'quiet'));
-    emojiOptions.append(unicode, server, custom);
-    emojiPicker.append(emojiOptions);
+    const emojiPicker = textEmojiPicker(editor, { label: 'Текст поста', mode: 'inline', emojis: root.emojis, onError: error });
     const markdown = element('input');
     markdown.type = 'file';
     markdown.accept = '.md,text/markdown';
@@ -380,9 +337,10 @@ export function renderStaticWorkspace(root, tab, state, actions) {
         state.asset = key;
       }, true);
     }, error);
-    selection.append(singleChoice('Файл медиатеки', choices, state.asset, (key) => {
+    const assetSelect = singleChoice('Файл медиатеки', choices, state.asset, (key) => {
       if (key) { state.asset = key; rerender(); }
-    }, { required: true, placeholder: 'Выберите файл' }), file);
+    }, { required: true, placeholder: 'Выберите файл' });
+    selection.append(assetSelect, file);
     surface.append(selection);
     const spec = library[state.asset];
     if (!spec) return;
@@ -390,8 +348,11 @@ export function renderStaticWorkspace(root, tab, state, actions) {
     name.value = spec.name ?? '';
     name.maxLength = 100;
     name.setAttribute('aria-label', 'Название медиа');
-    name.addEventListener('change', () => {
-      if (name.value.trim()) update(() => write(['static-media', state.asset, 'name'], name.value.trim()), true);
+    name.addEventListener('input', () => {
+      if (name.value.trim()) update(() => write(['static-media', state.asset, 'name'], name.value.trim()));
+      const caption = preview.querySelector('figcaption');
+      if (caption) caption.textContent = name.value.trim() || spec.name;
+      assetSelect.options[assetSelect.selectedIndex].textContent = name.value.trim() || spec.name;
     });
     const preview = element('div', 'discord-preview');
     renderDiscordPreview(preview, '', [assetPreview(spec)].filter(Boolean));
@@ -403,7 +364,7 @@ export function renderStaticWorkspace(root, tab, state, actions) {
       }
       update(() => remove(['static-media', state.asset]), true);
     }, 'trash', 'quiet danger');
-    surface.append(name, preview, removeAsset);
+    surface.append(name, textEmojiPicker(name, { label: 'Название медиа', onError: error }), preview, removeAsset);
   }
 
   function renderSystem() {

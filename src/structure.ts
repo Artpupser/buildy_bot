@@ -136,6 +136,7 @@ function channelOverwrites(guildId: string, resolver: ReturnType<typeof createRo
 }
 
 export async function applyChannels(guild: Guild, config: Config, ledger: Ledger, channels: ChannelRow[],
+  topics: ReadonlyMap<string, string | null>,
   allowRecreate: boolean, currentGuildChannels: Partial<Record<typeof guildChannelFields[number], string | null>>,
   phase?: 'base' | 'community') {
   const rest = guild.client.rest;
@@ -164,14 +165,15 @@ export async function applyChannels(guild: Guild, config: Config, ledger: Ledger
     const category = parentId ? channels.find((item) => item.id === parentId) : undefined;
     const base = current?.permission_overwrites ?? category?.permission_overwrites ?? [];
     const overwrites = channelOverwrites(guild.id, resolver, entry, ledger, base, managedRoles);
+    const topic = topics.get(key);
     const body = {
       name: entry.name, type, parent_id: entry.type === 'category' ? undefined : parentId,
-      topic: entry.topic, nsfw: entry.nsfw, rate_limit_per_user: entry.slowmode,
+      topic, nsfw: entry.nsfw, rate_limit_per_user: entry.slowmode,
       bitrate: entry.bitrate, user_limit: entry['user-limit'], permission_overwrites: overwrites,
     };
     const changed = current && (
       normalizedName(current.name, entry.type) !== name || current.type !== type || (current.parent_id ?? null) !== parentId
-      || (entry.topic !== undefined && (current.topic ?? null) !== entry.topic)
+      || (topic !== undefined && (current.topic ?? null) !== topic)
       || (entry.nsfw !== undefined && (current.nsfw ?? false) !== entry.nsfw)
       || (entry.slowmode !== undefined && (current.rate_limit_per_user ?? 0) !== entry.slowmode)
       || (entry.bitrate !== undefined && current.bitrate !== entry.bitrate)

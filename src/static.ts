@@ -1,8 +1,7 @@
 import { DiscordAPIError, RESTJSONErrorCodes, WebhookType } from 'discord.js';
 import type { APIEmbed, Guild, Webhook } from 'discord.js';
 import type { Config } from './config.js';
-import { fetchEmojis } from './expressions.js';
-import { rewriteServerEmoji } from './post-emoji.js';
+import type { RenderInlineEmoji } from './inline-emoji.js';
 import { splitDiscordMessage } from './files.js';
 import type { Ledger, PostState } from './state.js';
 import { auditReason, channelId } from './structure.js';
@@ -56,7 +55,7 @@ async function updateMessage(hook: Webhook, id: string, content: string, embeds:
   }
 }
 
-export async function publishStatic(guild: Guild, config: Config, ledger: Ledger) {
+export async function publishStatic(guild: Guild, config: Config, ledger: Ledger, renderEmoji: RenderInlineEmoji) {
   const media = await uploadStaticMedia(guild, config, ledger);
   if (!config.webhooks && !Object.values(config.channels ?? {}).some((channel) => channel.static !== undefined)) {
     await publishMediaIndex(guild, config, ledger);
@@ -76,7 +75,6 @@ export async function publishStatic(guild: Guild, config: Config, ledger: Ledger
     configured.set(key, hook);
   }
 
-  let guildEmojis: Map<string, Awaited<ReturnType<typeof fetchEmojis>>[number]> | undefined;
   for (const [channelKey, spec] of Object.entries(config.channels ?? {})) {
     if (!spec.static) continue;
     const prefix = `${channelKey}/`;
@@ -99,19 +97,7 @@ export async function publishStatic(guild: Guild, config: Config, ledger: Ledger
         const url = tenorGifUrl(gif);
         if (url) attachments.push({ image: { url: url.href }, footer: mediaFooter });
       }
-      if (!guildEmojis && post.content.text.includes('{{emoji:')) {
-        let hasReferences = false;
-        rewriteServerEmoji(post.content.text, () => { hasReferences = true; return ''; });
-        if (hasReferences) guildEmojis = new Map((await fetchEmojis(guild)).map((emoji) => [emoji.id, emoji]));
-      }
-      const text = rewriteServerEmoji(post.content.text, (key) => {
-        const id = ledger.id('emojis', key);
-        const emoji = id ? guildEmojis?.get(id) : undefined;
-        if (!emoji || emoji.available === false) {
-          throw new Error(`Эмодзи «${key}» недоступен на сервере.`);
-        }
-        return `<${emoji.animated ? 'a' : ''}:${emoji.name}:${emoji.id}>`;
-      });
+      const text = renderEmoji(post.content.text);
       const messages = text.trim() ? splitDiscordMessage(text) : [''];
       for (const [index, text] of messages.entries()) {
         const embeds = index === messages.length - 1 ? attachments : [];

@@ -7,7 +7,7 @@ import {
 } from './channels.js';
 import type { ChannelKind } from './channels.js';
 import { createRoleResolver } from './role-resolver.js';
-import { rewriteServerEmoji } from './post-emoji.js';
+import { rewriteServerEmoji } from './inline-emoji.js';
 import { tenorGifUrl } from './media-sources.js';
 import { permissionsSchema } from './roles.js';
 
@@ -67,7 +67,9 @@ const channel = z.strictObject({
   type: z.enum(channelKinds).describe('Тип канала. announcement, stage, forum и media могут требовать возможности сообщества и доступность функции на сервере.'),
   parent: key.optional().describe('Ключ родительской категории из channels. Пропуск размещает канал вне категории. Для самих категорий поле недоступно.').meta({ 'x-editor-ref': 'categories', 'x-editor-visible-for': childChannelTypes }),
   position: z.number().int().min(0).max(500).optional().describe('Позиция в списке каналов Discord.'),
-  topic: z.string().max(4096).nullable().optional().describe('Тема канала. Для text и announcement до 1024 символов, для forum и media до 4096. null очищает тему.').meta({ 'x-editor-visible-for': webhookChannelTypes }),
+  topic: z.string().max(4096).nullable().optional().describe('Тема канала. Поддерживаются Unicode, коды эмодзи Discord и ссылки {{emoji:ключ}} из emojis. Для text и announcement до 1024 символов, для forum и media до 4096. null очищает тему.').meta({
+    'x-editor-visible-for': webhookChannelTypes, 'x-editor-inline-emoji': true,
+  }),
   nsfw: z.boolean().optional().describe('Отмечать канал как предназначенный для совершеннолетних.'),
   slowmode: z.number().int().min(0).max(21600).optional().describe('Задержка между сообщениями в секундах. 0 отключает медленный режим. Поле доступно для text, voice, stage, forum и media.').meta({ 'x-editor-visible-for': slowmodeChannelTypes }),
   bitrate: z.number().int().min(8000).max(384000).optional().describe('Битрейт voice или stage в битах за секунду. Discord ограничивает максимальное значение по возможностям сервера.').meta({ 'x-editor-visible-for': voiceChannelTypes }),
@@ -261,6 +263,12 @@ export function materializeConfig(config: Config, markdown: ReadonlyMap<string, 
     throw new Error('Выберите текстовый канал медиатеки в system-channels.static-media.');
   }
   const tags = new Set<string>();
+  const checkInlineEmoji = (text: string, context: string) => {
+    rewriteServerEmoji(text, (ref) => {
+      if (!Object.hasOwn(config.emojis ?? {}, ref)) throw new Error(`Не объявлен эмодзи «${ref}» в ${context}.`);
+      return '';
+    });
+  };
   const channelSpecs = Object.entries(config.channels ?? {});
   for (const [id, entry] of channelSpecs) {
     if (entry.tag && tags.has(entry.tag)) throw new Error(`Тег «${entry.tag}» указан у нескольких каналов.`);
@@ -277,6 +285,7 @@ export function materializeConfig(config: Config, markdown: ReadonlyMap<string, 
         || (!slowmode && entry.slowmode !== undefined) || (!voice && (entry.bitrate !== undefined || entry['user-limit'] !== undefined))) {
       throw new Error(`Канал «${id}» содержит поля, несовместимые с его типом.`);
     }
+    if (entry.topic) checkInlineEmoji(entry.topic, `теме канала «${id}»`);
     for (const [ref, policy] of Object.entries(entry.overwrites ?? {})) {
       if (ref !== '@everyone') roleRef(ref);
       roles.merge(policy);
@@ -303,12 +312,7 @@ export function materializeConfig(config: Config, markdown: ReadonlyMap<string, 
         }
         post.content = { text: value };
       }
-      if ('text' in post.content) {
-        rewriteServerEmoji(post.content.text, (ref) => {
-          if (!Object.hasOwn(config.emojis ?? {}, ref)) throw new Error(`Не объявлен эмодзи поста «${ref}».`);
-          return '';
-        });
-      }
+      if ('text' in post.content) checkInlineEmoji(post.content.text, `посте канала «${id}»`);
     }
   }
   for (const webhook of Object.values(config.webhooks ?? {})) declaredChannel(webhook.channel, webhookChannelTypes);

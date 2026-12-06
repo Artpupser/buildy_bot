@@ -4,6 +4,7 @@ import { configSchema, fileLimit, resolveChannel, guildChannelFields, guildImage
 import type { ChannelConfig, Config } from './config.js';
 import { fetchEmojis, fetchSounds, fetchStickers } from './expressions.js';
 import { asDataUri, discordDownload } from './files.js';
+import { discordEmojiCode, rewriteServerEmoji } from './inline-emoji.js';
 import { fetchAutoMod, fetchGuild, fetchOnboarding, fetchWelcome, fetchWidget } from './settings.js';
 import { ownedWebhook } from './static.js';
 import type { Ledger } from './state.js';
@@ -35,6 +36,7 @@ export async function exportLive(guild: Guild, ledger: Ledger, media: boolean): 
   const roleKeys = new Map<string, string>([[guild.id, '@everyone']]);
   const channelKeys = new Map<string, string>();
   const emojiKeys = new Map<string, string>();
+  const liveEmojis = new Map(emojis.filter((emoji) => !emoji.managed).map((emoji) => [emoji.id, emoji]));
   const roleColor = (value: number) => '#' + value.toString(16).padStart(6, '0');
   for (const role of snapshot.roles) {
     if (role.id === guild.id || role.managed) continue;
@@ -73,9 +75,16 @@ export async function exportLive(guild: Guild, ledger: Ledger, media: boolean): 
         staticPosts[postKey] = post;
       }
     }
+    const liveTopic = item.topic ?? null;
+    const savedTopic = previous?.topic;
+    const renderedTopic = savedTopic && rewriteServerEmoji(savedTopic, (ref) => {
+      const id = ledger.id('emojis', ref);
+      const emoji = id && liveEmojis.get(id);
+      return emoji ? discordEmojiCode(emoji) : '';
+    });
     channels[key] = {
       name: item.name, type, position: item.position, parent: item.parent_id ? channelKeys.get(item.parent_id) : undefined,
-      topic: supportsChannelType(webhookChannelTypes, type) ? item.topic ?? null : undefined,
+      topic: supportsChannelType(webhookChannelTypes, type) ? renderedTopic === liveTopic ? savedTopic : liveTopic : undefined,
       nsfw: item.nsfw,
       slowmode: supportsChannelType(slowmodeChannelTypes, type) ? item.rate_limit_per_user : undefined,
       bitrate: item.bitrate, 'user-limit': item.user_limit, tag: previous?.tag,

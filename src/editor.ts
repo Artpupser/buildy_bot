@@ -91,6 +91,7 @@ const files = [
   ['/form.js', 'form.js', mime.js],
   ['/static-workspace.js', 'static-workspace.js', mime.js],
   ['/discord-preview.js', 'discord-preview.js', mime.js],
+  ['/emoji-picker.js', 'emoji-picker.js', mime.js],
   ['/media-upload.js', 'media-upload.js', mime.js],
   ['/static-workspace.css', 'static-workspace.css', mime.css],
   ['/form-layout.js', 'form-layout.js', mime.js],
@@ -116,7 +117,7 @@ await Promise.all(modules.filter((entry) => entry.isFile() && entry.name.endsWit
   assets.set(`/assets/yaml/${route}`, { type: mime.js, body: await readFile(file) });
 }));
 assets.set('/assets/role-resolver.js', { type: mime.js, body: await readFile(new URL('./role-resolver.js', import.meta.url)) });
-assets.set('/assets/post-emoji.js', { type: mime.js, body: await readFile(new URL('./post-emoji.js', import.meta.url)) });
+assets.set('/assets/inline-emoji.js', { type: mime.js, body: await readFile(new URL('./inline-emoji.js', import.meta.url)) });
 assets.set('/assets/markdown-it.js', { type: mime.js, body: await readFile(new URL(import.meta.resolve('markdown-it/browser'))) });
 const scalar = new URL('./browser/standalone.js', import.meta.resolve('@scalar/api-reference'));
 assets.set('/scalar.js', { type: mime.js, body: await readFile(scalar) });
