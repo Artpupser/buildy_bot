@@ -9,11 +9,14 @@ import { createRoleResolver } from './role-resolver.js';
 import { permissionMasks } from './roles.js';
 import type { Permissions } from './roles.js';
 import type { Ledger } from './state.js';
+import { withDiscordPermissions } from './discord-permissions.js';
 
 export const auditReason = 'Builder Discord Bot: YAML configuration';
 const staticPermissions = PermissionFlagsBits.SendMessages | PermissionFlagsBits.SendMessagesInThreads
   | PermissionFlagsBits.CreatePublicThreads | PermissionFlagsBits.CreatePrivateThreads;
 const untrackedChannelTypes = new Set([10, 11, 12]);
+const rolePermissionHint = 'Проверьте право «Управлять ролями» и поставьте верхнюю роль бота выше управляемых ролей. Бот может выдавать только те права, которые есть у него самого.';
+const channelPermissionHint = 'Проверьте «Управлять каналами» в канале и его категории. Для изменения прав канала также нужно «Управлять ролями».';
 
 interface Overwrite {
   id: string;
@@ -66,7 +69,8 @@ export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, r
       const current = roles.find((entry) => entry.id === guild.id);
       const value = permissionMasks(permissions).allow;
       if (current?.permissions !== value) {
-        await rest.patch(Routes.guildRole(guild.id, guild.id), { body: { permissions: value }, reason: auditReason });
+        await withDiscordPermissions('изменение прав @everyone', rolePermissionHint,
+          () => rest.patch(Routes.guildRole(guild.id, guild.id), { body: { permissions: value }, reason: auditReason }));
       }
     }
   }
@@ -83,11 +87,13 @@ export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, r
       name: entry.name, permissions: permissions === undefined ? undefined : permissionMasks(permissions).allow,
       colors, hoist: entry.hoist, mentionable: entry.mentionable,
     };
-    let role = current;
-    if (!role) {
-      role = await rest.post(route, { body, reason: auditReason }) as APIRole;
+    let role: APIRole;
+    if (!current) {
+      role = await withDiscordPermissions(`создание роли ${key}`, rolePermissionHint,
+        () => rest.post(route, { body, reason: auditReason })) as APIRole;
       roles.push(role);
     } else {
+      role = current;
       const changes = {
         name: role.name !== body.name ? body.name : undefined,
         permissions: role.permissions !== body.permissions ? body.permissions : undefined,
@@ -96,7 +102,8 @@ export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, r
         mentionable: role.mentionable !== body.mentionable ? body.mentionable : undefined,
       };
       if (Object.values(changes).some((value) => value !== undefined)) {
-        await rest.patch(Routes.guildRole(guild.id, role.id), { body: changes, reason: auditReason });
+        await withDiscordPermissions(`изменение роли ${key}`, rolePermissionHint,
+          () => rest.patch(Routes.guildRole(guild.id, current.id), { body: changes, reason: auditReason }));
       }
     }
     await ledger.bind('roles', key, role.id);
@@ -104,9 +111,14 @@ export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, r
   const positions = desired.flatMap(([key, spec]) => {
     const id = lookupId(ledger, 'roles', key);
     const current = roles.find((role) => role.id === id);
-    return spec.position !== undefined && current?.position !== spec.position ? [{ id, position: spec.position }] : [];
+    return spec.position !== undefined && current?.position !== spec.position ? [{ key, id, position: spec.position }] : [];
   });
-  if (positions.length) await rest.patch(route, { body: positions, reason: auditReason });
+  if (positions.length) {
+    const example = positions.reduce((highest, item) => item.position > highest.position ? item : highest);
+    await withDiscordPermissions(`перестановка ролей, включая ${example.key} на позицию ${example.position}`,
+      'В Discord откройте «Настройки сервера → Роли» и переместите верхнюю роль бота выше всех ролей, которые расставляет Builder. Ограничение действует даже с правом «Администратор». Проверьте также право «Управлять ролями».',
+      () => rest.patch(route, { body: positions.map(({ id, position }) => ({ id, position })), reason: auditReason }));
+  }
 }
 
 function normalizedName(name: string, type: ChannelKind) {
@@ -186,13 +198,15 @@ export async function applyChannels(guild: Guild, config: Config, ledger: Ledger
       if (!allowRecreate) throw new Error(`«${key}» требует пересоздания. Для удаления старого канала с сообщениями передайте recreate:true.`);
       if (protectedFields.includes(current.id)) throw new Error(`На канал «${key}» ссылаются настройки сервера. Укажите эти ссылки в секции guild.`);
       if (current.type === 4) throw new Error(`Категорию «${key}» нельзя удалить пересозданием канала.`);
-      const replacement = await rest.post(route, { body: { ...body, permission_overwrites: overwrites ?? current.permission_overwrites }, reason: auditReason }) as ChannelRow;
+      const replacement = await withDiscordPermissions(`пересоздание канала ${key}`, channelPermissionHint,
+        () => rest.post(route, { body: { ...body, permission_overwrites: overwrites ?? current.permission_overwrites }, reason: auditReason })) as ChannelRow;
       await ledger.bind('channels', key, replacement.id, current.id);
       channels.push(replacement);
       continue;
     }
     if (!current) {
-      const created = await rest.post(route, { body, reason: auditReason }) as ChannelRow;
+      const created = await withDiscordPermissions(`создание канала ${key}`, channelPermissionHint,
+        () => rest.post(route, { body, reason: auditReason })) as ChannelRow;
       await ledger.bind('channels', key, created.id);
       channels.push(created);
       continue;
@@ -203,9 +217,10 @@ export async function applyChannels(guild: Guild, config: Config, ledger: Ledger
       if (changingType && !convertible) {
         throw new Error(`Смена типа «${key}» требует on-change: recreate или другого ключа.`);
       }
-      const updated = await rest.patch(Routes.channel(current.id), {
-        body: { ...body, type: changingType ? type : undefined }, reason: auditReason,
-      }) as ChannelRow;
+      const updated = await withDiscordPermissions(`изменение канала ${key}`, channelPermissionHint,
+        () => rest.patch(Routes.channel(current.id), {
+          body: { ...body, type: changingType ? type : undefined }, reason: auditReason,
+        })) as ChannelRow;
       const index = channels.indexOf(current);
       if (index >= 0) channels[index] = updated;
     }
@@ -216,7 +231,8 @@ export async function applyChannels(guild: Guild, config: Config, ledger: Ledger
     const current = channels.find((channel) => channel.id === id);
     return spec.position !== undefined && current?.position !== spec.position ? [{ id, position: spec.position }] : [];
   });
-  if (positions.length) await rest.patch(route, { body: positions, reason: auditReason });
+  if (positions.length) await withDiscordPermissions('перестановка каналов', channelPermissionHint,
+    () => rest.patch(route, { body: positions, reason: auditReason }));
 }
 
 export function channelId(config: Config, ledger: Ledger, ref: string): string {

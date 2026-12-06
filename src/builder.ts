@@ -2,6 +2,7 @@ import { GuildFeature, RESTJSONErrorCodes, Routes } from 'discord.js';
 import type { Guild } from 'discord.js';
 import { configSchema, materializeConfig, parseConfig, serializeConfig } from './config.js';
 import type { Config } from './config.js';
+import { withDiscordPermissions } from './discord-permissions.js';
 import { exportLive } from './export.js';
 import { applyExpressions, applyGuildEmojis } from './expressions.js';
 import { applyCommunitySettings, applyGuildSettings, fetchGuild } from './settings.js';
@@ -9,6 +10,8 @@ import { GuildStateStore } from './state.js';
 import type { Ledger } from './state.js';
 import { missingDiscordObject, publishStatic } from './static.js';
 import { applyChannels, applyRoles, auditReason, fetchStructure } from './structure.js';
+
+const expressionPermissionHint = 'Проверьте права «Создавать выражения сервера» и «Управлять выражениями сервера».';
 
 export class Builder {
   readonly #store: GuildStateStore;
@@ -53,7 +56,8 @@ export class Builder {
   async #reconcile(guild: Guild, config: Config, ledger: Ledger, recreate: boolean) {
     const [current, snapshot] = await Promise.all([fetchGuild(guild), fetchStructure(guild)]);
     await applyRoles(guild, config, ledger, snapshot.roles);
-    const renderEmoji = await applyGuildEmojis(guild, config, ledger);
+    const renderEmoji = await withDiscordPermissions('настройка эмодзи', expressionPermissionHint,
+      () => applyGuildEmojis(guild, config, ledger));
     const topics = new Map(Object.entries(config.channels ?? {}).flatMap(([key, spec]) => {
       if (spec.topic === undefined) return [];
       const topic = spec.topic === null ? null : renderEmoji(spec.topic);
@@ -63,11 +67,15 @@ export class Builder {
     }));
     const enablingCommunity = config.guild?.features?.includes('COMMUNITY') && !current.features.includes(GuildFeature.Community);
     await applyChannels(guild, config, ledger, snapshot.channels, topics, recreate, current, enablingCommunity ? 'base' : undefined);
-    await applyGuildSettings(guild, config, ledger, current);
+    await withDiscordPermissions('настройка сервера', 'Проверьте право бота «Управлять сервером».',
+      () => applyGuildSettings(guild, config, ledger, current));
     if (enablingCommunity) await applyChannels(guild, config, ledger, snapshot.channels, topics, recreate, current, 'community');
-    await applyExpressions(guild, config, ledger);
-    await applyCommunitySettings(guild, config, ledger);
-    await publishStatic(guild, config, ledger, renderEmoji);
+    await withDiscordPermissions('настройка стикеров и звуковой панели', expressionPermissionHint,
+      () => applyExpressions(guild, config, ledger));
+    await withDiscordPermissions('настройка сообщества', 'Проверьте право бота «Управлять сервером» и доступ к указанным каналам.',
+      () => applyCommunitySettings(guild, config, ledger));
+    await withDiscordPermissions('публикация статического контента', 'Проверьте «Управлять вебхуками» в каналах публикации. Для медиатеки боту также нужны просмотр канала, чтение истории, отправка сообщений и прикрепление файлов.',
+      () => publishStatic(guild, config, ledger, renderEmoji));
     const pending = Object.keys(ledger.data.replacements);
     if (pending.length && !recreate) {
       throw new Error('Для удаления заменённых каналов завершите восстановление с recreate:true.');
@@ -75,7 +83,9 @@ export class Builder {
     let removed = 0;
     for (const id of pending) {
       try {
-        await guild.client.rest.delete(Routes.channel(id), { reason: auditReason });
+        await withDiscordPermissions(`удаление заменённого канала ${ledger.data.replacements[id]}`,
+          'Проверьте право «Управлять каналами» в старом канале и его категории.',
+          () => guild.client.rest.delete(Routes.channel(id), { reason: auditReason }));
         removed++;
       } catch (error) {
         if (!missingDiscordObject(error, RESTJSONErrorCodes.UnknownChannel)) throw error;
