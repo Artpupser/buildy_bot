@@ -102,18 +102,27 @@ export function checkboxMenu(label, options, values, onChange, { maximum, open =
   return menu;
 }
 
-export function permissionRows(label, properties, values, onChange, inherited = {}) {
+export function permissionRows(label, properties, groups, values, onChange, inherited = {}) {
   const field = element('div', 'permission-editor');
   const search = element('input');
   search.type = 'search';
   search.placeholder = 'Найти разрешение';
   search.setAttribute('aria-label', `Поиск — ${label}`);
   const list = element('div', 'permission-list');
+  const scope = element('select');
+  scope.setAttribute('aria-label', 'Группа разрешений');
+  scope.append(new Option('Все разрешения', 'all'));
+  for (const { id, title } of groups) scope.append(new Option(title, id));
+  const batch = element('div', 'permission-batch');
+  const feedback = element('span', 'permission-batch-result');
+  feedback.setAttribute('role', 'status');
+  const rows = new Map();
   const states = [[-1, 'Нет'], [0, 'Не задано'], [1, 'Да']];
   for (const [key, { title, description, deprecated }] of Object.entries(properties)) {
     if (deprecated && values[key] === undefined && inherited[key] === undefined) continue;
     const row = element('div', 'permission-row');
     row.dataset.permission = key;
+    row.dataset.group = properties[key]['x-editor-group'];
     const caption = element('span', 'permission-name', title);
     caption.append(element('small', 'permission-description', description), element('code', 'permission-key', key));
     const choices = element('div', 'permission-states');
@@ -130,14 +139,14 @@ export function permissionRows(label, properties, values, onChange, inherited = 
       caption.title = value === undefined && inherited[key] !== undefined ? 'Взято из виртуальной роли' : '';
     }
     const reset = button('↶', () => {
-      onChange(key, undefined);
+      onChange([key], undefined);
       value = undefined;
       refresh();
     }, undefined, 'permission-reset');
     reset.setAttribute('aria-label', `Сбросить — ${title}`);
     for (const [state, title] of states) {
       const option = button(title, () => {
-        onChange(key, state);
+        onChange([key], state);
         value = state;
         refresh();
       }, undefined, 'permission-state');
@@ -148,11 +157,31 @@ export function permissionRows(label, properties, values, onChange, inherited = 
     row.append(caption, choices, reset);
     refresh();
     list.append(row);
+    rows.set(key, { row, apply: (next) => { value = next; refresh(); } });
   }
-  search.addEventListener('input', () => {
+  const inScope = (row) => scope.value === 'all' || row.dataset.group === scope.value;
+  function filter() {
     const query = search.value.trim().toLowerCase();
-    for (const row of list.children) row.hidden = !row.querySelector('.permission-name').textContent.toLowerCase().includes(query);
+    for (const row of list.children) {
+      row.hidden = !inScope(row) || !row.querySelector('.permission-name').textContent.toLowerCase().includes(query);
+    }
+  }
+  scope.addEventListener('change', () => {
+    filter();
+    feedback.textContent = '';
   });
-  field.append(search, list);
+  search.addEventListener('input', filter);
+  const controls = [[1, 'Включить группу'], [-1, 'Отключить группу'], [0, 'Не задано для группы']];
+  for (const [state, title] of controls) {
+    const action = button(title, () => {
+      const selected = [...rows].filter(([, { row }]) => inScope(row));
+      onChange(selected.map(([key]) => key), state);
+      for (const [, { apply }] of selected) apply(state);
+      feedback.textContent = `${scope.selectedOptions[0].textContent} · изменено прав: ${selected.length}`;
+    }, undefined, 'quiet');
+    action.dataset.permissionBatch = state;
+    batch.append(action);
+  }
+  field.append(scope, batch, feedback, search, list);
   return field;
 }

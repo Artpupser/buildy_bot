@@ -570,3 +570,8 @@ button:has(> .icon), h2:has(> .icon) {
 }
 .prompt-actions { margin-top: 12px; }
 #prompt-status { color: var(--muted); font-size: .82rem; }
+
+.permission-editor > select { margin-bottom: 6px; }
+.permission-batch { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }
+.permission-batch-result { display: block; color: var(--muted); font-size: .73rem; margin-bottom: 4px; }
+.permission-batch-result:empty { display: none; }

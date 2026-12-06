@@ -57,3 +57,38 @@ export const permissionLabels = {
   PinMessages: ['Закреплять сообщения', 'Добавлять сообщения в список закреплённых и убирать их оттуда.'],
   BypassSlowmode: ['Обходить медленный режим', 'Отправлять сообщения без ожидания таймера медленного режима канала.'],
 } satisfies Record<keyof typeof PermissionFlagsBits, readonly [string, string]>;
+
+type PermissionKey = keyof typeof PermissionFlagsBits;
+
+export const permissionGroups = [
+  { id: 'moderation', title: 'Модерация' },
+  { id: 'communication', title: 'Общение' },
+  { id: 'admin', title: 'Администрирование' },
+  { id: 'other', title: 'Прочее' },
+] as const;
+
+const categories = {
+  moderation: [
+    'KickMembers', 'BanMembers', 'ViewAuditLog', 'ManageMessages', 'MuteMembers', 'DeafenMembers',
+    'MoveMembers', 'ManageNicknames', 'ManageThreads', 'ModerateMembers', 'PinMessages',
+  ],
+  communication: [
+    'AddReactions', 'PrioritySpeaker', 'Stream', 'ViewChannel', 'SendMessages', 'SendTTSMessages',
+    'EmbedLinks', 'AttachFiles', 'ReadMessageHistory', 'MentionEveryone', 'UseExternalEmojis',
+    'Connect', 'Speak', 'UseVAD', 'RequestToSpeak', 'CreatePublicThreads', 'CreatePrivateThreads',
+    'UseExternalStickers', 'SendMessagesInThreads', 'UseSoundboard', 'UseExternalSounds',
+    'SendVoiceMessages', 'SetVoiceChannelStatus', 'SendPolls', 'BypassSlowmode',
+  ],
+  admin: [
+    'Administrator', 'ManageChannels', 'ManageGuild', 'ManageRoles', 'ManageWebhooks', 'ManageEmojisAndStickers',
+    'ManageGuildExpressions', 'ManageEvents', 'ViewGuildInsights', 'ViewCreatorMonetizationAnalytics',
+  ],
+  other: [
+    'CreateInstantInvite', 'ChangeNickname', 'UseApplicationCommands', 'UseEmbeddedActivities',
+    'CreateGuildExpressions', 'CreateEvents', 'UseExternalApps',
+  ],
+} satisfies Record<typeof permissionGroups[number]['id'], PermissionKey[]>;
+
+export const groupByPermission = Object.fromEntries(
+  Object.entries(categories).flatMap(([group, keys]) => keys.map((key) => [key, group])),
+) as Record<PermissionKey, string>;

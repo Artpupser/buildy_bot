@@ -354,14 +354,20 @@ export function createForm(navigation, content, onChange, onError) {
         target.append(element('p', 'field-hint', error.message));
       }
     }
-    target.append(permissionRows(label, schema.properties, value ?? {}, (key, state) => {
-      if (state === undefined) update(() => {
-        draft.deleteIn([...path, key]);
-        if (!data(path, true).items.length) draft.deleteIn(path);
+    target.append(permissionRows(label, schema.properties, schema['x-editor-permission-groups'], value ?? {}, (keys, state) => {
+      if (!keys.length) return;
+      update(() => {
+        if (state === undefined) {
+          if (!draft.hasIn(path)) return;
+          for (const key of keys) draft.deleteIn([...path, key]);
+          if (!data(path, true).items.length) draft.deleteIn(path);
+        } else if (!draft.hasIn(path)) {
+          write(path, Object.fromEntries(keys.map((key) => [key, state])));
+        } else {
+          for (const key of keys) write([...path, key], state);
+        }
         refreshRemoveAction(path);
       });
-      else if (!draft.hasIn(path)) set(path, { [key]: state });
-      else set([...path, key], state);
     }, inherited));
   }
 

@@ -1,7 +1,7 @@
 import { PermissionFlagsBits } from 'discord.js';
 import { z } from 'zod';
 
-import { permissionLabels } from './permission-labels.js';
+import { groupByPermission, permissionGroups, permissionLabels } from './permission-labels.js';
 
 type PermissionKey = keyof typeof PermissionFlagsBits;
 const keys = Object.keys(PermissionFlagsBits) as PermissionKey[];
@@ -10,9 +10,9 @@ const expressionKey = 'ManageGuildExpressions';
 const state = z.literal([-1, 0, 1]).optional();
 const permissionFields = Object.fromEntries(keys.map((key) => {
   const [title, description] = permissionLabels[key];
-  return [key, state.meta({ title, description, ...(key === oldExpressionKey ? { deprecated: true } : {}) })];
+  return [key, state.meta({ title, description, 'x-editor-group': groupByPermission[key], ...(key === oldExpressionKey ? { deprecated: true } : {}) })];
 })) as Record<PermissionKey, typeof state>;
-export const permissionsSchema = z.strictObject(permissionFields).meta({ 'x-editor-permissions': true });
+export const permissionsSchema = z.strictObject(permissionFields).meta({ 'x-editor-permissions': true, 'x-editor-permission-groups': permissionGroups });
 export type Permissions = z.infer<typeof permissionsSchema>;
 
 export function permissionMasks(permissions: Permissions = {}) {
