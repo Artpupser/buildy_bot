@@ -34,7 +34,7 @@ Follow `.codex/skills/testing-skill/SKILL.md`
 | Name | Purpose | Canonical path |
 |------|---------|----------------|
 | Конфигурация | Схема YAML и проверка ссылок | `src/config.ts` |
-| Сборка сервера | Применение и восстановление конфигурации | `src/builder.ts` |
+| Сборка сервера | Применение, восстановление и очистка конфигурации сервера | `src/builder.ts`, `src/guild-reset.ts` |
 | Экспорт | Перенос структуры и настроек сервера в YAML | `src/export.ts` |
 | Состояние | Привязка ключей и статического контента к объектам Discord | `src/state.ts` |
 | Discord | Подключение бота, регистрация и обработка slash-команд | `src/index.ts`, `src/env.ts`, `src/bot/`, `src/commands/` |

@@ -1,4 +1,4 @@
-.emoji-dialog, .prompt-dialog {
+.emoji-dialog, .prompt-dialog, .reset-dialog {
   width: min(var(--dialog-width), calc(100% - 24px));
   max-height: calc(100dvh - 24px);
   padding: clamp(12px, 3vw, 20px);
@@ -7,9 +7,13 @@
   border: 1px solid #444d69;
   border-radius: 12px;
 }
-.emoji-dialog::backdrop, .prompt-dialog::backdrop { background: #090b12bb; }
+.emoji-dialog::backdrop, .prompt-dialog::backdrop, .reset-dialog::backdrop { background: #090b12bb; }
 .emoji-dialog { --dialog-width: 600px; }
 .prompt-dialog { --dialog-width: 660px; }
+.reset-dialog { --dialog-width: 420px; }
+.reset-dialog h2 { margin: 0; font-size: 1.15rem; }
+.reset-dialog p { color: var(--muted); }
+.reset-dialog .danger { color: #ffced6; border-color: #9c4a59; background: #542f3a; }
 .emoji-dialog-header, .emoji-tabs, .emoji-filters { display: flex; gap: 8px; }
 .emoji-dialog-header { align-items: start; justify-content: space-between; margin-bottom: 12px; }
 .emoji-dialog-header h2 { margin: 0; font-size: 1.15rem; }

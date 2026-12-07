@@ -32,5 +32,8 @@ export async function openDraftCache() {
     save(draft) {
       return access('readwrite', (store) => store.put({ ...draft, expires: Date.now() + lifetime }, 'current'));
     },
+    clear() {
+      return access('readwrite', (store) => store.delete('current'));
+    },
   };
 }

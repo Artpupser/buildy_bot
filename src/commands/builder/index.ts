@@ -3,10 +3,11 @@ import { allowedMentions, reportError } from '../../bot/report-error.js';
 import type { CommandGroup } from '../types.js';
 import { applyCommand } from './apply.js';
 import { exportCommand } from './export.js';
+import { resetCommand } from './reset.js';
 import { restoreCommand } from './restore.js';
 import { validateCommand } from './validate.js';
 
-const subcommands = [applyCommand, validateCommand, restoreCommand, exportCommand];
+const subcommands = [applyCommand, validateCommand, restoreCommand, exportCommand, resetCommand];
 const definition = new SlashCommandBuilder()
   .setName('builder').setDescription('Управление конфигурацией сервера')
   .setContexts(InteractionContextType.Guild)

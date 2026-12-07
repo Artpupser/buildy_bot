@@ -58,6 +58,16 @@ export class GuildStateStore {
 export class Ledger {
   constructor(readonly data: GuildState, readonly save: () => Promise<void>) {}
 
+  async clearServerConfig() {
+    delete this.data.desired;
+    for (const kind of ['roles', 'channels', 'webhooks', 'automod'] as const) delete this.data.bindings[kind];
+    this.data.posts = {};
+    this.data.replacements = {};
+    delete this.data.media;
+    delete this.data.mediaIndex;
+    await this.save();
+  }
+
   id(kind: BindingKind, key: string): string | undefined {
     return this.data.bindings[kind]?.[key];
   }

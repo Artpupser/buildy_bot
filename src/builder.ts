@@ -7,12 +7,13 @@ import { exportLive } from './export.js';
 import { applyExpressions, applyGuildEmojis } from './expressions.js';
 import { downloadConfigAttachments } from './files.js';
 import type { ConfigAttachments } from './files.js';
+import { resetGuild } from './guild-reset.js';
 import type { RenderInlineEmoji } from './inline-emoji.js';
 import { applyCommunitySettings, applyGuildSettings, fetchGuild } from './settings.js';
 import { GuildStateStore } from './state.js';
 import type { Ledger } from './state.js';
 import { publishStatic } from './static.js';
-import { applyChannels, applyRoles, deleteReplacedChannel, fetchStructure } from './structure.js';
+import { applyChannels, applyRoles, deleteGuildChannel, fetchStructure } from './structure.js';
 import type { ChannelRow } from './structure.js';
 
 function renderChannelTopics(config: Config, renderEmoji: RenderInlineEmoji) {
@@ -42,7 +43,7 @@ async function removeReplacedChannels(guild: Guild, ledger: Ledger, recreate: bo
   }
   let removed = 0;
   for (const [id, key] of pending) {
-    if (await deleteReplacedChannel(guild, id, key)) removed++;
+    if (await deleteGuildChannel(guild, id, `удаление заменённого канала ${key}`)) removed++;
     delete ledger.data.replacements[id];
     await ledger.save();
   }
@@ -88,6 +89,14 @@ export class Builder {
       const parsed = configSchema.safeParse(config);
       if (!parsed.success) throw new Error('Сохранённый YAML использует старый формат. Загрузите конфигурацию с разрешениями −1, 0 и 1.');
       return this.#reconcile(guild, materializeConfig(parsed.data, new Map()), ledger, recreate);
+    });
+  }
+
+  reset(guild: Guild, originChannel: string) {
+    return this.#store.run(guild.id, async (ledger) => {
+      const result = await resetGuild(guild, originChannel);
+      await ledger.clearServerConfig();
+      return result;
     });
   }
 

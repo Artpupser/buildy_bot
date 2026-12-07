@@ -63,11 +63,11 @@ export function orderedGuildRoles(roles: readonly APIRole[], guildId: string): A
     || left.position - right.position || Number(BigInt(right.id) - BigInt(left.id)));
 }
 
-export async function deleteReplacedChannel(guild: Guild, id: string, key: string): Promise<boolean> {
+export async function deleteGuildChannel(guild: Guild, id: string, operation: string, reason = auditReason): Promise<boolean> {
   try {
-    await withDiscordPermissions(`удаление заменённого канала ${key}`,
+    await withDiscordPermissions(operation,
       'Проверьте право «Управлять каналами» в старом канале и его категории.',
-      () => guild.client.rest.delete(Routes.channel(id), { reason: auditReason }));
+      () => guild.client.rest.delete(Routes.channel(id), { reason }));
     return true;
   } catch (error) {
     if (!hasDiscordErrorCode(error, RESTJSONErrorCodes.UnknownChannel)) throw error;

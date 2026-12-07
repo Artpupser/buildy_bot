@@ -25,6 +25,8 @@ const promptDialog = document.querySelector('#prompt-dialog');
 const promptTask = document.querySelector('#prompt-task');
 const promptOutput = document.querySelector('#prompt-output');
 const promptStatus = document.querySelector('#prompt-status');
+const resetDialog = document.querySelector('#reset-dialog');
+let fileRevision = 0;
 let mode = 'yaml';
 const form = createForm({
   navigation: document.querySelector('#form-navigation'),
@@ -142,11 +144,11 @@ function updateSize() {
   sizeLabel.title = `${sizeNumber.format(bytes)} байт в UTF-8`;
 }
 
-function changed(message = 'Есть изменения') {
+function changed(message = 'Есть изменения', persist = true) {
   validation?.abort();
   validate.disabled = false;
   showStatus(message);
-  scheduleSave();
+  if (persist) scheduleSave();
   if (mode === 'yaml') updateSource();
   else {
     clearTimeout(sizeTimer);
@@ -209,14 +211,40 @@ source.addEventListener('keydown', (event) => {
   changed();
 });
 
-document.querySelector('#new').addEventListener('click', () => {
+function blankConfig() {
+  fileRevision++;
   source.value = 'version: 1\n';
   source.setSelectionRange(source.value.length, source.value.length);
   source.scrollTop = 0;
   fileName.textContent = 'builder.yml';
   if (mode === 'visual') loadForm();
   else source.focus();
+}
+
+document.querySelector('#new').addEventListener('click', () => {
+  blankConfig();
   changed('Новая конфигурация');
+});
+
+document.querySelector('#reset').addEventListener('click', () => {
+  resetDialog.returnValue = '';
+  resetDialog.showModal();
+});
+resetDialog.addEventListener('close', async () => {
+  if (resetDialog.returnValue !== 'reset') return;
+  clearTimeout(saveTimer);
+  saveTimer = undefined;
+  const revision = ++saveRevision;
+  restored = undefined;
+  blankConfig();
+  changed('Настройки редактора сброшены', false);
+  if (!cache) return;
+  try {
+    await cache.clear();
+    if (revision === saveRevision) draftStatus.textContent = '';
+  } catch {
+    if (revision === saveRevision) draftStatus.textContent = 'Не удалось удалить локальный черновик';
+  }
 });
 
 document.querySelector('#open').addEventListener('click', () => fileInput.click());
@@ -232,14 +260,17 @@ fileInput.addEventListener('change', async () => {
     showStatus(`Файл превышает ${formatSize(byteLimit)}.`, 'error');
     return;
   }
+  const revision = ++fileRevision;
   try {
-    source.value = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+    if (revision !== fileRevision) return;
+    source.value = text;
     source.setSelectionRange(0, 0);
     fileName.textContent = file.name;
     changed('Файл открыт');
     if (mode === 'visual') loadForm();
   } catch {
-    showStatus('Не удалось прочитать файл как UTF-8.', 'error');
+    if (revision === fileRevision) showStatus('Не удалось прочитать файл как UTF-8.', 'error');
   }
 });
 
