@@ -12,6 +12,7 @@ export const mime = {
 const files = [
   ['/', 'index.html', mime.html],
   ['/editor.css', 'editor.css', mime.css],
+  ['/dialogs.css', 'dialogs.css', mime.css],
   ['/editor.js', 'editor.js', mime.js],
   ['/draft-cache.js', 'draft-cache.js', mime.js],
   ['/ai-prompt.js', 'ai-prompt.js', mime.js],

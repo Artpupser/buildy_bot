@@ -1,0 +1,64 @@
+.emoji-dialog, .prompt-dialog {
+  width: min(var(--dialog-width), calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: clamp(12px, 3vw, 20px);
+  color: #eef0fb;
+  background: #181c28;
+  border: 1px solid #444d69;
+  border-radius: 12px;
+}
+.emoji-dialog::backdrop, .prompt-dialog::backdrop { background: #090b12bb; }
+.emoji-dialog { --dialog-width: 600px; }
+.prompt-dialog { --dialog-width: 660px; }
+.emoji-dialog-header, .emoji-tabs, .emoji-filters { display: flex; gap: 8px; }
+.emoji-dialog-header { align-items: start; justify-content: space-between; margin-bottom: 12px; }
+.emoji-dialog-header h2 { margin: 0; font-size: 1.15rem; }
+#emoji-target { margin: 3px 0 0; font-size: .82rem; color: var(--muted); }
+.emoji-dialog button, .emoji-dialog select { padding: .45rem .6rem; }
+.emoji-tabs { margin-bottom: 10px; flex-wrap: wrap; }
+.emoji-tabs [aria-pressed="true"] { border-color: #9c9de0; background: #393d71; }
+.emoji-filters { flex-wrap: wrap; }
+.emoji-dialog input {
+  min-width: 0;
+  padding: .5rem .65rem;
+  color: inherit;
+  background: #101520;
+  border: 1px solid #444d69;
+  border-radius: 7px;
+  font: inherit;
+}
+#emoji-search { flex: 2 1 180px; }
+#emoji-category { flex: 1 1 145px; }
+.emoji-results { margin-top: 10px; max-height: min(48dvh, 360px); overflow: auto; overscroll-behavior: contain; }
+.emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(43px, 1fr)); gap: 4px; }
+.emoji-grid .emoji-tile {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  font: 1.35rem 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+}
+.emoji-grid .emoji-tile img { width: 28px; height: 28px; object-fit: contain; }
+.emoji-grid .emoji-tile.emoji-server-tile { font-size: .65rem; overflow-wrap: anywhere; }
+#emoji-more { width: 100%; margin-top: 8px; }
+.emoji-code-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; }
+.emoji-code-form label { grid-column: 1 / -1; }
+#emoji-status { margin: 8px 0 0; font-size: .8rem; color: var(--muted); }
+#emoji-status:empty { display: none; }
+#emoji-status[data-error="true"] { color: #ffabb7; }
+.prompt-header, .prompt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.prompt-header { justify-content: space-between; margin-bottom: 14px; }
+.prompt-header h2 { margin: 0; font-size: 1.15rem; }
+.prompt-dialog label { display: block; margin: 10px 0 5px; font-size: .83rem; }
+.prompt-dialog textarea {
+  width: 100%;
+  border: 1px solid #3b4259;
+  border-radius: 6px;
+  background: #101520;
+  padding: 8px;
+  resize: vertical;
+}
+.prompt-actions { margin-top: 12px; }
+#prompt-status { color: var(--muted); font-size: .82rem; }

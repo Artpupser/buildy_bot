@@ -1,6 +1,6 @@
 import { isMap, isSeq } from '/assets/yaml/dist/index.js';
 import { addIcon } from './icons.js';
-import { groups, staticSections, labels, recordNames, choiceLabel, channelTemplates, newRecordNames } from './form-layout.js';
+import { groups, renderSectionNavigation, staticSections, labels, recordNames, choiceLabel, channelTemplates, newRecordNames } from './form-layout.js';
 import { button, element, singleChoice, checkboxMenu, permissionRows } from './form-controls.js';
 import { createSchema, object, schemaOptions, referenceChoices, nextKey } from './form-schema.js';
 
@@ -14,7 +14,7 @@ import { previewRows, previewTree } from './preview-tree.js';
 import { renderServerPreview } from './server-preview.js';
 import { assignedPositions, createReorder, previewMove } from './reorder.js';
 
-export function createForm(navigation, content, onChange, onError) {
+export function createForm({ navigation, sectionSelect, content, onChange, onError }) {
   let models;
   let draft;
   const serverPreview = { collapsed: new Set() };
@@ -94,6 +94,8 @@ export function createForm(navigation, content, onChange, onError) {
     focusTarget = JSON.stringify([...path, key]);
     opened.set(focusTarget, true);
   }
+
+  sectionSelect.addEventListener('change', () => navigate(sectionSelect.value));
 
   function navigate(section) {
     active = section;
@@ -724,35 +726,15 @@ export function createForm(navigation, content, onChange, onError) {
     roleResolver = createRoleResolver(root['virtual-roles']);
     const properties = models.Config.properties;
     if (!Object.hasOwn(properties, active) && !Object.hasOwn(staticSections, active) && active !== 'server-preview') active = 'version';
-    const sections = groups.flatMap(([, sections]) => sections);
-    const section = sections.find(([key]) => key === active) ?? [active, active, 'grid'];
-    const extra = Object.keys(properties).filter((key) => !sections.some(([id]) => id === key));
-    const menu = extra.length ? [...groups, ['Другие настройки', extra.map((key) => [key, key, 'grid'])]] : groups;
-    navigation.replaceChildren();
-    for (const [heading, entries] of menu) {
-      const group = element('div', 'navigation-group');
-      group.append(element('h3', '', heading));
-      for (const [key, label, glyph] of entries) {
-        if (!Object.hasOwn(properties, key) && !Object.hasOwn(staticSections, key) && key !== 'server-preview') continue;
-        const item = button(label, () => navigate(key), glyph, 'navigation-item');
-        item.dataset.section = key;
-        if (Object.hasOwn(root, key)) {
-          const state = element('span', 'navigation-state', object(root[key]) && properties[key]?.additionalProperties
-            ? String(Object.keys(root[key]).length) : '');
-          state.setAttribute('aria-hidden', 'true');
-          item.append(state);
-        }
-        if (key === active) item.setAttribute('aria-current', 'true');
-        group.append(item);
-      }
-      navigation.append(group);
-    }
+    const section = renderSectionNavigation(navigation, sectionSelect, { properties, root, active, navigate });
     const schema = properties[active];
     const value = Object.hasOwn(root, active) ? root[active] : undefined;
     const heading = element('div', 'category-heading');
     const chip = element('span', 'category-icon');
     addIcon(chip, section[2]);
-    heading.append(chip, element('h2', '', section[1]));
+    const title = element('h2', '', section[1]);
+    title.id = 'section-title';
+    heading.append(chip, title);
     content.replaceChildren(heading);
     const body = element('div', 'category-body');
     content.append(body);

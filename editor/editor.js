@@ -26,12 +26,13 @@ const promptTask = document.querySelector('#prompt-task');
 const promptOutput = document.querySelector('#prompt-output');
 const promptStatus = document.querySelector('#prompt-status');
 let mode = 'yaml';
-const form = createForm(
-  document.querySelector('#form-navigation'),
-  document.querySelector('#form-content'),
-  () => changed(),
-  (message) => showStatus(message, 'error'),
-);
+const form = createForm({
+  navigation: document.querySelector('#form-navigation'),
+  sectionSelect: document.querySelector('#mobile-section'),
+  content: document.querySelector('#form-content'),
+  onChange: () => changed(),
+  onError: (message) => showStatus(message, 'error'),
+});
 for (const node of document.querySelectorAll('[data-icon]')) addIcon(node, node.dataset.icon);
 let byteLimit = 8 * 1024 * 1024;
 const encoder = new TextEncoder();
