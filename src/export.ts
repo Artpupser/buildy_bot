@@ -10,7 +10,7 @@ import { ownedWebhook } from './static.js';
 import type { Ledger } from './state.js';
 import { slowmodeChannelTypes, supportsChannelType, webhookChannelTypes } from './channels.js';
 import { permissionsFromMasks } from './roles.js';
-import { fetchStructure, supportedKind } from './structure.js';
+import { fetchStructure, orderedGuildRoles, supportedKind } from './structure.js';
 
 const cdn = 'https://cdn.discordapp.com';
 
@@ -38,11 +38,11 @@ export async function exportLive(guild: Guild, ledger: Ledger, media: boolean): 
   const emojiKeys = new Map<string, string>();
   const liveEmojis = new Map(emojis.filter((emoji) => !emoji.managed).map((emoji) => [emoji.id, emoji]));
   const roleColor = (value: number) => '#' + value.toString(16).padStart(6, '0');
-  for (const role of snapshot.roles) {
+  for (const [index, role] of orderedGuildRoles(snapshot.roles, guild.id).entries()) {
     if (role.id === guild.id || role.managed) continue;
     const key = ledger.key('roles', role.id) ?? `role-${role.id}`;
     roleKeys.set(role.id, key);
-    roles[key] = { name: role.name, position: role.position, permissions: permissionsFromMasks(role.permissions),
+    roles[key] = { name: role.name, position: index, permissions: permissionsFromMasks(role.permissions),
       color: roleColor(role.colors?.primary_color ?? role.color), hoist: role.hoist, mentionable: role.mentionable };
   }
   for (const channel of snapshot.channels) {

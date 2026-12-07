@@ -28,7 +28,7 @@ const role = z.strictObject({
   name: name.optional().describe('Название роли. Можно унаследовать его из виртуальной роли. При первой загрузке используется для поиска существующей роли.'),
   template: templateKey,
   permissions: permissionsSchema.optional().describe('Права роли по именам Discord. −1 запрещает, 0 отменяет решение из шаблона, 1 разрешает. Discord хранит у серверной роли только маску разрешений.'),
-  position: z.number().int().min(1).max(250).optional().describe('Позиция в иерархии Discord. Роль бота должна находиться выше настраиваемых ролей.'),
+  position: z.number().int().min(1).max(250).optional().describe('Порядок среди ролей с заданной позицией. Чем больше число, тем выше роль. При одинаковых значениях сохраняется текущий порядок Discord. Переставляемые роли должны находиться ниже верхней роли бота.'),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional().describe('Цвет роли в формате #RRGGBB. Заключите значение в кавычки YAML.'),
   hoist: z.boolean().optional().describe('Показывать участников с ролью отдельной группой в списке участников.'),
   mentionable: z.boolean().optional().describe('Разрешать обычным участникам упоминать эту роль.'),

@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { PermissionFlagsBits, Routes } from 'discord.js';
-import type { APIRole, Guild } from 'discord.js';
+import type { APIGuildMember, APIRole, Guild } from 'discord.js';
 import { guildChannelFields, resolveChannel } from './config.js';
 import type { ChannelConfig, Config } from './config.js';
 import { channelKinds, channelTypes, supportsChannelType, webhookChannelTypes } from './channels.js';
@@ -58,11 +58,52 @@ export function lookupId(ledger: Ledger, kind: 'roles' | 'channels' | 'emojis', 
   return id;
 }
 
+export function orderedGuildRoles(roles: readonly APIRole[], guildId: string): APIRole[] {
+  // Discord ranks the older role higher when raw positions match.
+  return roles.toSorted((left, right) => Number(right.id === guildId) - Number(left.id === guildId)
+    || left.position - right.position || Number(BigInt(right.id) - BigInt(left.id)));
+}
+
+async function applyRoleOrder(guild: Guild, roles: APIRole[], requested: ReadonlyMap<string, { key: string; position: number }>) {
+  const ordered = orderedGuildRoles(roles, guild.id);
+  const current = ordered.flatMap(({ id }, index) => {
+    const entry = requested.get(id);
+    return entry ? [{ ...entry, id, index }] : [];
+  });
+  const desired = current.toSorted((left, right) => left.position - right.position);
+  const moves = desired.flatMap((entry, order) => {
+    const slot = current[order];
+    return slot && slot.id !== entry.id ? [{ ...entry, target: slot.index }] : [];
+  });
+  if (!moves.length) return;
+
+  const rest = guild.client.rest;
+  const member = await rest.get(Routes.guildMember(guild.id, guild.client.user.id)) as APIGuildMember;
+  const boundary = Math.max(0, ordered.findLastIndex((role) => member.roles.includes(role.id)));
+  const top = ordered[boundary]?.name ?? '@everyone';
+  const protectedMove = moves.find((move) => move.index >= boundary || move.target >= boundary);
+  if (protectedMove) {
+    throw new Error(`Роль «${protectedMove.key}» нельзя переставить в заданном порядке. Роли, которые меняют позицию, должны оставаться ниже верхней роли бота «${top}».`);
+  }
+  const result = await withDiscordPermissions(`перестановка ролей ниже «${top}»`,
+    'Проверьте право «Управлять ролями» и актуальный порядок ролей в настройках Discord.',
+    () => rest.patch(Routes.guildRoles(guild.id), {
+      body: moves.map(({ id, target }) => ({ id, position: target })), reason: auditReason,
+    })) as APIRole[];
+  const applied = orderedGuildRoles(result, guild.id).filter(({ id }) => requested.has(id));
+  if (applied.length !== desired.length || desired.some((role, index) => role.id !== applied[index]?.id)) {
+    throw new Error('Discord не сохранил заданный порядок ролей. Проверьте иерархию ролей на сервере и повторите /builder restore.');
+  }
+}
+
 export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, roles: APIRole[]) {
   const rest = guild.client.rest;
   const route = Routes.guildRoles(guild.id);
   const resolver = createRoleResolver(config['virtual-roles']);
-  const desired = Object.entries(config.roles ?? {}).map(([key, spec]) => [key, resolver.merge(spec)] as const);
+  const desired = Object.entries(config.roles ?? {}).map(([key, spec]) => [key, resolver.merge(spec)] as const)
+    .sort(([, left], [, right]) => (right.position ?? 0) - (left.position ?? 0));
+  const requested = new Map<string, { key: string; position: number }>();
+  let created = false;
   if (config.everyone) {
     const { permissions } = resolver.merge(config.everyone);
     if (permissions !== undefined) {
@@ -92,6 +133,7 @@ export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, r
       role = await withDiscordPermissions(`создание роли ${key}`, rolePermissionHint,
         () => rest.post(route, { body, reason: auditReason })) as APIRole;
       roles.push(role);
+      created = true;
     } else {
       role = current;
       const changes = {
@@ -107,17 +149,11 @@ export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, r
       }
     }
     await ledger.bind('roles', key, role.id);
+    if (entry.position !== undefined) requested.set(role.id, { key, position: entry.position });
   }
-  const positions = desired.flatMap(([key, spec]) => {
-    const id = lookupId(ledger, 'roles', key);
-    const current = roles.find((role) => role.id === id);
-    return spec.position !== undefined && current?.position !== spec.position ? [{ key, id, position: spec.position }] : [];
-  });
-  if (positions.length) {
-    const example = positions.reduce((highest, item) => item.position > highest.position ? item : highest);
-    await withDiscordPermissions(`перестановка ролей, включая ${example.key} на позицию ${example.position}`,
-      'В Discord откройте «Настройки сервера → Роли» и переместите верхнюю роль бота выше всех ролей, которые расставляет Builder. Ограничение действует даже с правом «Администратор». Проверьте также право «Управлять ролями».',
-      () => rest.patch(route, { body: positions.map(({ id, position }) => ({ id, position })), reason: auditReason }));
+  if (requested.size > 1) {
+    const current = created ? await rest.get(route) as APIRole[] : roles;
+    await applyRoleOrder(guild, current, requested);
   }
 }
 
