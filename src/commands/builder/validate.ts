@@ -1,0 +1,13 @@
+import { allowedMentions } from '../../bot/report-error.js';
+import type { Subcommand } from '../types.js';
+import { withFiles } from './options.js';
+import { readFiles } from './read-files.js';
+
+export const validateCommand: Subcommand = {
+  name: 'validate',
+  build: (sub) => withFiles(sub.setName('validate').setDescription('Проверить YAML и ссылки на файлы')),
+  async execute({ interaction, builder }) {
+    await builder.validateAttachments(readFiles(interaction));
+    await interaction.editReply({ content: 'YAML и ссылки на файлы прошли проверку.', allowedMentions });
+  },
+};

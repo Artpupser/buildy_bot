@@ -1,6 +1,7 @@
-import { DiscordAPIError, RESTJSONErrorCodes, WebhookType } from 'discord.js';
+import { RESTJSONErrorCodes, WebhookType } from 'discord.js';
 import type { APIEmbed, Guild, Webhook } from 'discord.js';
 import type { Config } from './config.js';
+import { hasDiscordErrorCode, withDiscordPermissions } from './discord-permissions.js';
 import type { RenderInlineEmoji } from './inline-emoji.js';
 import { splitDiscordMessage } from './files.js';
 import type { Ledger, PostState } from './state.js';
@@ -12,10 +13,6 @@ import { tenorGifUrl } from './media-sources.js';
 const mediaFooter = { text: 'Builder · Медиатека' };
 const allowedMentions = { parse: [] as never[] };
 
-export function missingDiscordObject(error: unknown, code: RESTJSONErrorCodes) {
-  return error instanceof DiscordAPIError && error.code === code;
-}
-
 export function ownedWebhook(guild: Guild, hook: Webhook) {
   return hook.type === WebhookType.Incoming && hook.owner?.id === guild.client.user.id;
 }
@@ -26,8 +23,8 @@ async function clearPost(hook: Webhook | undefined, post: PostState, retain = 0)
     try {
       await hook.deleteMessage(id);
     } catch (error) {
-      if (!missingDiscordObject(error, RESTJSONErrorCodes.UnknownMessage)
-        && !missingDiscordObject(error, RESTJSONErrorCodes.UnknownWebhook)) throw error;
+      if (!hasDiscordErrorCode(error, RESTJSONErrorCodes.UnknownMessage)
+        && !hasDiscordErrorCode(error, RESTJSONErrorCodes.UnknownWebhook)) throw error;
     }
   }
 }
@@ -50,12 +47,18 @@ async function updateMessage(hook: Webhook, id: string, content: string, embeds:
     }
     return true;
   } catch (error) {
-    if (missingDiscordObject(error, RESTJSONErrorCodes.UnknownMessage)) return false;
+    if (hasDiscordErrorCode(error, RESTJSONErrorCodes.UnknownMessage)) return false;
     throw error;
   }
 }
 
-export async function publishStatic(guild: Guild, config: Config, ledger: Ledger, renderEmoji: RenderInlineEmoji) {
+export function publishStatic(guild: Guild, config: Config, ledger: Ledger, renderEmoji: RenderInlineEmoji) {
+  return withDiscordPermissions('публикация статического контента',
+    'Проверьте «Управлять вебхуками» в каналах публикации. Для медиатеки боту также нужны просмотр канала, чтение истории, отправка сообщений и прикрепление файлов.',
+    () => publishGuildStatic(guild, config, ledger, renderEmoji));
+}
+
+async function publishGuildStatic(guild: Guild, config: Config, ledger: Ledger, renderEmoji: RenderInlineEmoji) {
   const media = await uploadStaticMedia(guild, config, ledger);
   if (!config.webhooks && !Object.values(config.channels ?? {}).some((channel) => channel.static !== undefined)) {
     await publishMediaIndex(guild, config, ledger);
@@ -104,7 +107,6 @@ export async function publishStatic(guild: Guild, config: Config, ledger: Ledger
         const previousId = state.messages[index];
         if (previousId && await updateMessage(hook, previousId, text, embeds)) continue;
         if (previousId) {
-          // A replacement is appended by Discord. Rebuild the suffix in its original order.
           await clearPost(hook, state, index);
           state.messages.length = index;
           await ledger.save();

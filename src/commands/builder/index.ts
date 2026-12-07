@@ -1,0 +1,34 @@
+import { InteractionContextType, MessageFlags, PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
+import { allowedMentions, reportError } from '../../bot/report-error.js';
+import type { CommandGroup } from '../types.js';
+import { applyCommand } from './apply.js';
+import { exportCommand } from './export.js';
+import { restoreCommand } from './restore.js';
+import { validateCommand } from './validate.js';
+
+const subcommands = [applyCommand, validateCommand, restoreCommand, exportCommand];
+const definition = new SlashCommandBuilder()
+  .setName('builder').setDescription('Управление конфигурацией сервера')
+  .setContexts(InteractionContextType.Guild)
+  .setDefaultMemberPermissions(PermissionFlagsBits.Administrator);
+for (const command of subcommands) definition.addSubcommand(command.build);
+
+export const builderCommand: CommandGroup = {
+  definition,
+  async execute(interaction, builder) {
+    if (!interaction.inCachedGuild() || !interaction.memberPermissions.has(PermissionFlagsBits.Administrator)) {
+      await interaction.reply({ content: 'Команда доступна администратору сервера.', flags: MessageFlags.Ephemeral, allowedMentions });
+      return;
+    }
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const name = interaction.options.getSubcommand();
+    const command = subcommands.find((subcommand) => subcommand.name === name);
+    try {
+      if (!command) throw new Error('Неизвестная подкоманда Builder.');
+      await command.execute({ interaction, builder });
+    } catch (error) {
+      const partial = command?.mutating ? '\nЕсли Discord успел применить часть изменений, повторите /builder restore.' : '';
+      await interaction.editReply({ content: reportError(error).slice(0, 1700) + partial, allowedMentions });
+    }
+  },
+};

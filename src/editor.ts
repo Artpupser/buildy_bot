@@ -1,11 +1,10 @@
-import { readFile, readdir } from 'node:fs/promises';
-import { join, relative, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { z } from 'zod';
 import { resolveTenor, searchTenor } from './tenor.js';
 import { configSchema, fileLimit, materializeConfig, parseConfig } from './config.js';
+import { editorAssets, mime } from './editor-assets.js';
+import { readEditorEnvironment } from './env.js';
 import { mediaInputLimit, mediaProfiles, optimizeMedia } from './media-optimize.js';
 
 type Schema = Record<string, unknown> & {
@@ -75,54 +74,7 @@ function openApiDocument() {
   };
 }
 
-const mime = {
-  html: 'text/html; charset=utf-8',
-  css: 'text/css; charset=utf-8',
-  js: 'text/javascript; charset=utf-8',
-  json: 'application/json; charset=utf-8',
-} as const;
-
-const files = [
-  ['/', 'index.html', mime.html],
-  ['/editor.css', 'editor.css', mime.css],
-  ['/editor.js', 'editor.js', mime.js],
-  ['/draft-cache.js', 'draft-cache.js', mime.js],
-  ['/ai-prompt.js', 'ai-prompt.js', mime.js],
-  ['/form.js', 'form.js', mime.js],
-  ['/static-workspace.js', 'static-workspace.js', mime.js],
-  ['/discord-preview.js', 'discord-preview.js', mime.js],
-  ['/emoji-picker.js', 'emoji-picker.js', mime.js],
-  ['/assets/emoji-catalog.json', 'emoji-catalog.json', mime.json],
-  ['/media-upload.js', 'media-upload.js', mime.js],
-  ['/static-workspace.css', 'static-workspace.css', mime.css],
-  ['/form-layout.js', 'form-layout.js', mime.js],
-  ['/form-controls.js', 'form-controls.js', mime.js],
-  ['/preview-tree.js', 'preview-tree.js', mime.js],
-  ['/reorder.js', 'reorder.js', mime.js],
-  ['/form-schema.js', 'form-schema.js', mime.js],
-  ['/form-document.js', 'form-document.js', mime.js],
-  ['/icons.js', 'icons.js', mime.js],
-  ['/reference', 'reference.html', mime.html],
-  ['/reference.js', 'reference.js', mime.js],
-] as const;
-const assets = new Map<string, { type: string; body: Buffer | string }>(
-  await Promise.all(files.map(async ([route, file, type]) => [
-    route, { type, body: await readFile(new URL(`../editor/${file}`, import.meta.url)) },
-  ] as const)),
-);
-const yamlBrowser = fileURLToPath(new URL('./browser/', import.meta.resolve('yaml/package.json')));
-const modules = await readdir(yamlBrowser, { recursive: true, withFileTypes: true });
-await Promise.all(modules.filter((entry) => entry.isFile() && entry.name.endsWith('.js')).map(async (entry) => {
-  const file = join(entry.parentPath, entry.name);
-  const route = relative(yamlBrowser, file).split(sep).join('/');
-  assets.set(`/assets/yaml/${route}`, { type: mime.js, body: await readFile(file) });
-}));
-assets.set('/assets/role-resolver.js', { type: mime.js, body: await readFile(new URL('./role-resolver.js', import.meta.url)) });
-assets.set('/assets/inline-emoji.js', { type: mime.js, body: await readFile(new URL('./inline-emoji.js', import.meta.url)) });
-assets.set('/assets/markdown-it.js', { type: mime.js, body: await readFile(new URL(import.meta.resolve('markdown-it/browser'))) });
-const scalar = new URL('./browser/standalone.js', import.meta.resolve('@scalar/api-reference'));
-assets.set('/scalar.js', { type: mime.js, body: await readFile(scalar) });
-assets.set('/openapi.json', { type: mime.json, body: JSON.stringify(openApiDocument()) });
+editorAssets.set('/openapi.json', { type: mime.json, body: JSON.stringify(openApiDocument()) });
 
 function json(response: ServerResponse, status: number, valid: boolean, message?: string) {
   response.writeHead(status, { 'Content-Type': mime.json, 'Cache-Control': 'no-store' });
@@ -230,7 +182,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     }
     return;
   }
-  const asset = assets.get(path);
+  const asset = editorAssets.get(path);
   if (asset && (request.method === 'GET' || request.method === 'HEAD')) {
     response.writeHead(200, {
       'Content-Type': asset.type,
@@ -247,9 +199,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   json(response, 404, false, 'Страница не найдена.');
 }
 
-const host = process.env.BUILDER_EDITOR_HOST || '127.0.0.1';
-const port = Number(process.env.BUILDER_EDITOR_PORT || 8080);
-if (!Number.isInteger(port) || port < 1 || port > 65_535) throw new Error('BUILDER_EDITOR_PORT должен быть от 1 до 65535.');
+const { host, port } = readEditorEnvironment();
 const server = createServer({ headersTimeout: 10_000, requestTimeout: 30_000 }, (request, response) => {
   void handle(request, response).catch((error: unknown) => {
     if (!response.destroyed && !response.headersSent) json(response, 500, false, 'Ошибка сервера.');

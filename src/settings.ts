@@ -3,18 +3,13 @@ import { SnowflakeUtil, Routes } from 'discord.js';
 import type { APIGuild, APIGuildOnboarding, APIGuildWelcomeScreen, APIGuildWidgetSettings, APIAutoModerationRule, Guild } from 'discord.js';
 import { guildChannelFields, mutableFeatures } from './config.js';
 import type { Config } from './config.js';
+import { withDiscordPermissions } from './discord-permissions.js';
+import { emojiFields } from './expressions.js';
 import type { Ledger } from './state.js';
 import { auditReason, channelId, lookupId } from './structure.js';
 
 export function fetchGuild(guild: Guild): Promise<APIGuild> {
   return guild.client.rest.get(Routes.guild(guild.id)) as Promise<APIGuild>;
-}
-
-export function emojiFields(ref: string | null | undefined, ledger: Ledger) {
-  if (ref === undefined) return {};
-  return ref?.startsWith('@emoji:')
-    ? { emoji_id: lookupId(ledger, 'emojis', ref.slice(7)), emoji_name: null }
-    : { emoji_id: null, emoji_name: ref };
 }
 
 export async function applyGuildSettings(guild: Guild, config: Config, ledger: Ledger, current: APIGuild) {
@@ -35,7 +30,8 @@ export async function applyGuildSettings(guild: Guild, config: Config, ledger: L
     }
   }
   if (Object.keys(body).length) {
-    await guild.client.rest.patch(Routes.guild(guild.id), { body, reason: auditReason });
+    await withDiscordPermissions('настройка сервера', 'Проверьте право бота «Управлять сервером».',
+      () => guild.client.rest.patch(Routes.guild(guild.id), { body, reason: auditReason }));
   }
 }
 
@@ -52,7 +48,12 @@ export function fetchAutoMod(guild: Guild) {
   return guild.client.rest.get(Routes.guildAutoModerationRules(guild.id)) as Promise<APIAutoModerationRule[]>;
 }
 
-export async function applyCommunitySettings(guild: Guild, config: Config, ledger: Ledger) {
+export function applyCommunitySettings(guild: Guild, config: Config, ledger: Ledger) {
+  return withDiscordPermissions('настройка сообщества', 'Проверьте право бота «Управлять сервером» и доступ к указанным каналам.',
+    () => reconcileCommunitySettings(guild, config, ledger));
+}
+
+async function reconcileCommunitySettings(guild: Guild, config: Config, ledger: Ledger) {
   const rest = guild.client.rest;
   const channel = (ref: string) => channelId(config, ledger, ref);
   const role = (ref: string) => lookupId(ledger, 'roles', ref);
@@ -71,43 +72,21 @@ export async function applyCommunitySettings(guild: Guild, config: Config, ledge
       body: { enabled: desired.enabled, description: desired.description, welcome_channels }, reason: auditReason,
     });
   }
-  if (config.onboarding) {
-    const desired = config.onboarding;
-    const current = await fetchOnboarding(guild);
-    const usedPrompts = new Set<string>();
-    const prompts = desired.prompts.map((prompt) => {
-      const existing = current.prompts.find((entry) => entry.title === prompt.title && !usedPrompts.has(entry.id));
-      if (existing) usedPrompts.add(existing.id);
-      const usedOptions = new Set<string>();
-      return {
-        id: existing?.id ?? SnowflakeUtil.generate().toString(),
-        title: prompt.title, type: prompt.type, single_select: prompt['single-select'], required: prompt.required,
-        in_onboarding: prompt['in-onboarding'],
-        options: prompt.options.map((option) => {
-          const previous = existing?.options.find((entry) => entry.title === option.title && !usedOptions.has(entry.id));
-          if (previous) usedOptions.add(previous.id);
-          return {
-            id: previous?.id, title: option.title, description: option.description ?? null,
-            channel_ids: (option.channels ?? []).map(channel),
-            role_ids: (option.roles ?? []).map(role), ...emojiFields(option.emoji ?? null, ledger),
-          };
-        }),
-      };
-    });
-    await rest.put(Routes.guildOnboarding(guild.id), {
-      body: { prompts, enabled: desired.enabled, mode: desired.mode, default_channel_ids: desired['default-channels'].map(channel) },
-      reason: auditReason,
-    });
-  }
+  if (config.onboarding) await applyOnboarding(guild, config.onboarding, channel, role, ledger);
   if (config.incidents) {
     const body = Object.fromEntries(Object.entries(config.incidents).filter(([, value]) =>
       value === null || (value !== undefined && Date.parse(value) > Date.now())));
     if (Object.keys(body).length) await rest.put(Routes.guildIncidentActions(guild.id), { body });
   }
 
-  if (!config.automod) return;
+  if (config.automod) await applyAutoMod(guild, config.automod, ledger, channel, role);
+}
+
+async function applyAutoMod(guild: Guild, rules: NonNullable<Config['automod']>, ledger: Ledger,
+  channel: (ref: string) => string, role: (ref: string) => string) {
+  const rest = guild.client.rest;
   const current = await fetchAutoMod(guild);
-  for (const [key, spec] of Object.entries(config.automod)) {
+  for (const [key, spec] of Object.entries(rules)) {
     const existing = ledger.find('automod', key, current, (entry) => entry.id, (entry) => entry.name === spec.name);
     if (existing && existing.trigger_type !== spec.trigger_type) {
       throw new Error(`У правила «${key}» нельзя изменить тип триггера. Используйте другой ключ и имя.`);
@@ -131,4 +110,33 @@ export async function applyCommunitySettings(guild: Guild, config: Config, ledge
     if (!existing) current.push(rule);
     await ledger.bind('automod', key, rule.id);
   }
+}
+
+async function applyOnboarding(guild: Guild, desired: NonNullable<Config['onboarding']>,
+  channel: (ref: string) => string, role: (ref: string) => string, ledger: Ledger) {
+  const current = await fetchOnboarding(guild);
+  const usedPrompts = new Set<string>();
+  const prompts = desired.prompts.map((prompt) => {
+    const existing = current.prompts.find((entry) => entry.title === prompt.title && !usedPrompts.has(entry.id));
+    if (existing) usedPrompts.add(existing.id);
+    const usedOptions = new Set<string>();
+    return {
+      id: existing?.id ?? SnowflakeUtil.generate().toString(),
+      title: prompt.title, type: prompt.type, single_select: prompt['single-select'], required: prompt.required,
+      in_onboarding: prompt['in-onboarding'],
+      options: prompt.options.map((option) => {
+        const previous = existing?.options.find((entry) => entry.title === option.title && !usedOptions.has(entry.id));
+        if (previous) usedOptions.add(previous.id);
+        return {
+          id: previous?.id, title: option.title, description: option.description ?? null,
+          channel_ids: (option.channels ?? []).map(channel),
+          role_ids: (option.roles ?? []).map(role), ...emojiFields(option.emoji ?? null, ledger),
+        };
+      }),
+    };
+  });
+  await guild.client.rest.put(Routes.guildOnboarding(guild.id), {
+    body: { prompts, enabled: desired.enabled, mode: desired.mode, default_channel_ids: desired['default-channels'].map(channel) },
+    reason: auditReason,
+  });
 }

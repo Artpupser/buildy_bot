@@ -1,11 +1,13 @@
 import { Routes } from 'discord.js';
 import type { APIEmoji, APISoundboardSound, APISticker, Guild } from 'discord.js';
 import type { Config } from './config.js';
+import { withDiscordPermissions } from './discord-permissions.js';
 import { decodeDataUri } from './files.js';
 import { inlineEmojiRenderer } from './inline-emoji.js';
-import { emojiFields } from './settings.js';
 import type { Ledger } from './state.js';
 import { auditReason, lookupId } from './structure.js';
+
+const expressionPermissionHint = 'Проверьте права «Создавать выражения сервера» и «Управлять выражениями сервера».';
 
 export function fetchEmojis(guild: Guild) {
   return guild.client.rest.get(Routes.guildEmojis(guild.id)) as Promise<(APIEmoji & { id: string; name: string })[]>;
@@ -18,11 +20,23 @@ export async function fetchSounds(guild: Guild) {
   return result.items;
 }
 
+export function emojiFields(ref: string | null | undefined, ledger: Ledger) {
+  if (ref === undefined) return {};
+  return ref?.startsWith('@emoji:')
+    ? { emoji_id: lookupId(ledger, 'emojis', ref.slice(7)), emoji_name: null }
+    : { emoji_id: null, emoji_name: ref };
+}
+
 function assetRequired(name: string, field: string): never {
   throw new Error(`Объект «${name}» отсутствует. Для создания требуется поле ${field} с файлом в формате data URI.`);
 }
 
-export async function applyGuildEmojis(guild: Guild, config: Config, ledger: Ledger) {
+export function applyGuildEmojis(guild: Guild, config: Config, ledger: Ledger) {
+  return withDiscordPermissions('настройка эмодзи', expressionPermissionHint,
+    () => reconcileEmojis(guild, config, ledger));
+}
+
+async function reconcileEmojis(guild: Guild, config: Config, ledger: Ledger) {
   const rest = guild.client.rest;
   const entries = Object.entries(config.emojis ?? {});
   const current = entries.length ? await fetchEmojis(guild) : [];
@@ -49,7 +63,12 @@ export async function applyGuildEmojis(guild: Guild, config: Config, ledger: Led
   return inlineEmojiRenderer((key) => resolved.get(key));
 }
 
-export async function applyExpressions(guild: Guild, config: Config, ledger: Ledger) {
+export function applyExpressions(guild: Guild, config: Config, ledger: Ledger) {
+  return withDiscordPermissions('настройка стикеров и звуковой панели', expressionPermissionHint,
+    () => reconcileStickersAndSounds(guild, config, ledger));
+}
+
+async function reconcileStickersAndSounds(guild: Guild, config: Config, ledger: Ledger) {
   const rest = guild.client.rest;
 
   if (config.stickers) {

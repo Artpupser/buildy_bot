@@ -433,7 +433,9 @@ export function createForm(navigation, content, onChange, onError) {
     const emojiText = schema.type === 'string' && !choices && !schema.pattern && !schema.format &&
       (inlineEmoji || ['name', 'title', 'topic', 'description', 'custom_message', 'tags'].includes(field));
     if (emojiText) {
-      if (field === 'topic' && ['text', 'announcement'].includes(root.channels?.[path[1]]?.type)) input.maxLength = 1024;
+      const maxLengthByType = source['x-editor-max-length-by-type'];
+      const maxLength = maxLengthByType?.[root.channels?.[path[1]]?.type];
+      if (Number.isInteger(maxLength)) input.maxLength = maxLength;
       target.append(input, textEmojiPicker(input, { label, mode: inlineEmoji ? 'inline' : 'unicode', emojis: root.emojis }));
       if (inlineEmoji) {
         const preview = element('div', 'emoji-field-preview');
@@ -575,9 +577,7 @@ export function createForm(navigation, content, onChange, onError) {
           && key !== 'template' && key !== 'permissions' && value?.[key] === undefined && value?.template) {
           try {
             inherited = roleResolver.template(value.template)[key];
-          } catch {
-            // The permissions control reports an invalid template reference.
-          }
+          } catch {}
         }
         fields.append(field(property, [...path, key], value?.[key], labels[key] ?? key, schema.required?.includes(key), inherited));
       }
@@ -654,9 +654,7 @@ export function createForm(navigation, content, onChange, onError) {
       if (!channels && object(spec)) {
         try {
           effective = roleResolver.merge(spec);
-        } catch {
-          // A draft with an invalid template can still be edited.
-        }
+        } catch {}
       }
       return {
         key, label: effective?.name || key, position: effective?.position,

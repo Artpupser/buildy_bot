@@ -6,6 +6,10 @@ export const staticChannelTypes = ['text', 'announcement'] as const;
 export const voiceChannelTypes = ['voice', 'stage'] as const;
 export const slowmodeChannelTypes = ['text', 'voice', 'stage', 'forum', 'media'] as const;
 export const childChannelTypes = ['text', 'voice', 'announcement', 'stage', 'forum', 'media'] as const;
+export const channelTopicLimits: Readonly<Partial<Record<ChannelKind, number>>> = {
+  text: 1024, announcement: 1024, forum: 4096, media: 4096,
+};
+export const maxChannelTopicLength = Math.max(...Object.values(channelTopicLimits));
 
 export const channelKinds = Object.keys(channelTypes) as ChannelKind[];
 

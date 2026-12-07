@@ -2,7 +2,7 @@ import { Locale } from 'discord.js';
 import { parseDocument, stringify } from 'yaml';
 import { z } from 'zod';
 import {
-  channelKinds, childChannelTypes, slowmodeChannelTypes, staticChannelTypes, supportsChannelType,
+  channelKinds, channelTopicLimits, childChannelTypes, maxChannelTopicLength, slowmodeChannelTypes, staticChannelTypes, supportsChannelType,
   voiceChannelTypes, webhookChannelTypes,
 } from './channels.js';
 import type { ChannelKind } from './channels.js';
@@ -67,8 +67,8 @@ const channel = z.strictObject({
   type: z.enum(channelKinds).describe('Тип канала. announcement, stage, forum и media могут требовать возможности сообщества и доступность функции на сервере.'),
   parent: key.optional().describe('Ключ родительской категории из channels. Пропуск размещает канал вне категории. Для самих категорий поле недоступно.').meta({ 'x-editor-ref': 'categories', 'x-editor-visible-for': childChannelTypes }),
   position: z.number().int().min(0).max(500).optional().describe('Позиция в списке каналов Discord.'),
-  topic: z.string().max(4096).nullable().optional().describe('Тема канала. Поддерживаются Unicode, коды эмодзи Discord и ссылки {{emoji:ключ}} из emojis. Для text и announcement до 1024 символов, для forum и media до 4096. null очищает тему.').meta({
-    'x-editor-visible-for': webhookChannelTypes, 'x-editor-inline-emoji': true,
+  topic: z.string().max(maxChannelTopicLength).nullable().optional().describe('Тема канала. Поддерживаются Unicode, коды эмодзи Discord и ссылки {{emoji:ключ}} из emojis. Для text и announcement до 1024 символов, для forum и media до 4096. null очищает тему.').meta({
+    'x-editor-visible-for': webhookChannelTypes, 'x-editor-inline-emoji': true, 'x-editor-max-length-by-type': channelTopicLimits,
   }),
   nsfw: z.boolean().optional().describe('Отмечать канал как предназначенный для совершеннолетних.'),
   slowmode: z.number().int().min(0).max(21600).optional().describe('Задержка между сообщениями в секундах. 0 отключает медленный режим. Поле доступно для text, voice, stage, forum и media.').meta({ 'x-editor-visible-for': slowmodeChannelTypes }),
@@ -282,11 +282,11 @@ export function materializeConfig(config: Config, markdown?: ReadonlyMap<string,
     if (entry.type === 'category' && (entry.parent || entry['on-change'] === 'recreate')) {
       throw new Error(`Категория «${id}» поддерживает только reconfig и не может иметь родительскую категорию.`);
     }
-    const textual = supportsChannelType(webhookChannelTypes, entry.type);
+    const topicLimit = channelTopicLimits[entry.type];
     const ordinaryText = supportsChannelType(staticChannelTypes, entry.type);
     const slowmode = supportsChannelType(slowmodeChannelTypes, entry.type);
     const voice = supportsChannelType(voiceChannelTypes, entry.type);
-    if ((!textual && entry.topic !== undefined) || (ordinaryText && (entry.topic?.length ?? 0) > 1024)
+    if ((topicLimit === undefined && entry.topic !== undefined) || (entry.topic?.length ?? 0) > (topicLimit ?? maxChannelTopicLength)
         || (!slowmode && entry.slowmode !== undefined) || (!voice && (entry.bitrate !== undefined || entry['user-limit'] !== undefined))) {
       throw new Error(`Канал «${id}» содержит поля, несовместимые с его типом.`);
     }

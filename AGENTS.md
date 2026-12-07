@@ -37,8 +37,8 @@ Follow `.codex/skills/testing-skill/SKILL.md`
 | Сборка сервера | Применение и восстановление конфигурации | `src/builder.ts` |
 | Экспорт | Перенос структуры и настроек сервера в YAML | `src/export.ts` |
 | Состояние | Привязка ключей и статического контента к объектам Discord | `src/state.ts` |
-| Discord | Подключение бота и slash-команды | `src/index.ts` |
-| Редактор и справочник | HTML, локальная проверка YAML и OpenAPI для Scalar | `src/editor.ts` |
+| Discord | Подключение бота, регистрация и обработка slash-команд | `src/index.ts`, `src/env.ts`, `src/bot/`, `src/commands/` |
+| Редактор и справочник | HTTP, локальная проверка YAML, OpenAPI для Scalar и загрузка ресурсов интерфейса | `src/editor.ts`, `src/editor-assets.ts` |
 | Роли и разрешения | Наследование для бота и редактора, преобразование разрешений в маски Discord | `src/role-resolver.ts`, `src/roles.ts` |
 | Типы каналов | Типы и доступные настройки для YAML, Discord и формы | `src/channels.ts` |
 | Перетаскивание и предпросмотр | Общий механизм выбора позиции, предпросмотр дерева и перестановка списков | `editor/reorder.js`, `editor/preview-tree.js` |

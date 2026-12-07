@@ -1,17 +1,53 @@
-import { GuildFeature, RESTJSONErrorCodes, Routes } from 'discord.js';
-import type { Guild } from 'discord.js';
+import { GuildFeature } from 'discord.js';
+import type { APIGuild, Guild } from 'discord.js';
+import { channelTopicLimits, maxChannelTopicLength } from './channels.js';
 import { configSchema, materializeConfig, parseConfig, serializeConfig } from './config.js';
 import type { Config } from './config.js';
-import { withDiscordPermissions } from './discord-permissions.js';
 import { exportLive } from './export.js';
 import { applyExpressions, applyGuildEmojis } from './expressions.js';
+import { downloadConfigAttachments } from './files.js';
+import type { ConfigAttachments } from './files.js';
+import type { RenderInlineEmoji } from './inline-emoji.js';
 import { applyCommunitySettings, applyGuildSettings, fetchGuild } from './settings.js';
 import { GuildStateStore } from './state.js';
 import type { Ledger } from './state.js';
-import { missingDiscordObject, publishStatic } from './static.js';
-import { applyChannels, applyRoles, auditReason, fetchStructure } from './structure.js';
+import { publishStatic } from './static.js';
+import { applyChannels, applyRoles, deleteReplacedChannel, fetchStructure } from './structure.js';
+import type { ChannelRow } from './structure.js';
 
-const expressionPermissionHint = 'Проверьте права «Создавать выражения сервера» и «Управлять выражениями сервера».';
+function renderChannelTopics(config: Config, renderEmoji: RenderInlineEmoji) {
+  const topics = new Map<string, string | null>();
+  for (const [key, spec] of Object.entries(config.channels ?? {})) {
+    if (spec.topic === undefined) continue;
+    const topic = spec.topic === null ? null : renderEmoji(spec.topic);
+    const limit = channelTopicLimits[spec.type] ?? maxChannelTopicLength;
+    if (topic && topic.length > limit) throw new Error(`Тема канала «${key}» с эмодзи превышает ${limit} символов.`);
+    topics.set(key, topic);
+  }
+  return topics;
+}
+
+async function applyGuildLayout(guild: Guild, config: Config, ledger: Ledger, channels: ChannelRow[],
+  current: APIGuild, topics: ReturnType<typeof renderChannelTopics>, recreate: boolean) {
+  const enablingCommunity = config.guild?.features?.includes('COMMUNITY') && !current.features.includes(GuildFeature.Community);
+  await applyChannels(guild, config, ledger, channels, topics, recreate, current, enablingCommunity ? 'base' : undefined);
+  await applyGuildSettings(guild, config, ledger, current);
+  if (enablingCommunity) await applyChannels(guild, config, ledger, channels, topics, recreate, current, 'community');
+}
+
+async function removeReplacedChannels(guild: Guild, ledger: Ledger, recreate: boolean) {
+  const pending = Object.entries(ledger.data.replacements);
+  if (pending.length && !recreate) {
+    throw new Error('Для удаления заменённых каналов завершите восстановление с recreate:true.');
+  }
+  let removed = 0;
+  for (const [id, key] of pending) {
+    if (await deleteReplacedChannel(guild, id, key)) removed++;
+    delete ledger.data.replacements[id];
+    await ledger.save();
+  }
+  return removed;
+}
 
 export class Builder {
   readonly #store: GuildStateStore;
@@ -22,6 +58,16 @@ export class Builder {
 
   validate(source: string, markdown: ReadonlyMap<string, string>) {
     return materializeConfig(parseConfig(source), markdown);
+  }
+
+  async validateAttachments(attachments: ConfigAttachments) {
+    const { source, markdown } = await downloadConfigAttachments(attachments);
+    return this.validate(source, markdown);
+  }
+
+  async applyAttachments(guild: Guild, attachments: ConfigAttachments, recreate: boolean) {
+    const config = await this.validateAttachments(attachments);
+    return this.apply(guild, config, recreate);
   }
 
   apply(guild: Guild, config: Config, recreate: boolean) {
@@ -56,43 +102,11 @@ export class Builder {
   async #reconcile(guild: Guild, config: Config, ledger: Ledger, recreate: boolean) {
     const [current, snapshot] = await Promise.all([fetchGuild(guild), fetchStructure(guild)]);
     await applyRoles(guild, config, ledger, snapshot.roles);
-    const renderEmoji = await withDiscordPermissions('настройка эмодзи', expressionPermissionHint,
-      () => applyGuildEmojis(guild, config, ledger));
-    const topics = new Map(Object.entries(config.channels ?? {}).flatMap(([key, spec]) => {
-      if (spec.topic === undefined) return [];
-      const topic = spec.topic === null ? null : renderEmoji(spec.topic);
-      const limit = spec.type === 'text' || spec.type === 'announcement' ? 1024 : 4096;
-      if (topic && topic.length > limit) throw new Error(`Тема канала «${key}» с эмодзи превышает ${limit} символов.`);
-      return [[key, topic] as const];
-    }));
-    const enablingCommunity = config.guild?.features?.includes('COMMUNITY') && !current.features.includes(GuildFeature.Community);
-    await applyChannels(guild, config, ledger, snapshot.channels, topics, recreate, current, enablingCommunity ? 'base' : undefined);
-    await withDiscordPermissions('настройка сервера', 'Проверьте право бота «Управлять сервером».',
-      () => applyGuildSettings(guild, config, ledger, current));
-    if (enablingCommunity) await applyChannels(guild, config, ledger, snapshot.channels, topics, recreate, current, 'community');
-    await withDiscordPermissions('настройка стикеров и звуковой панели', expressionPermissionHint,
-      () => applyExpressions(guild, config, ledger));
-    await withDiscordPermissions('настройка сообщества', 'Проверьте право бота «Управлять сервером» и доступ к указанным каналам.',
-      () => applyCommunitySettings(guild, config, ledger));
-    await withDiscordPermissions('публикация статического контента', 'Проверьте «Управлять вебхуками» в каналах публикации. Для медиатеки боту также нужны просмотр канала, чтение истории, отправка сообщений и прикрепление файлов.',
-      () => publishStatic(guild, config, ledger, renderEmoji));
-    const pending = Object.keys(ledger.data.replacements);
-    if (pending.length && !recreate) {
-      throw new Error('Для удаления заменённых каналов завершите восстановление с recreate:true.');
-    }
-    let removed = 0;
-    for (const id of pending) {
-      try {
-        await withDiscordPermissions(`удаление заменённого канала ${ledger.data.replacements[id]}`,
-          'Проверьте право «Управлять каналами» в старом канале и его категории.',
-          () => guild.client.rest.delete(Routes.channel(id), { reason: auditReason }));
-        removed++;
-      } catch (error) {
-        if (!missingDiscordObject(error, RESTJSONErrorCodes.UnknownChannel)) throw error;
-      }
-      delete ledger.data.replacements[id];
-      await ledger.save();
-    }
-    return removed;
+    const renderEmoji = await applyGuildEmojis(guild, config, ledger);
+    await applyGuildLayout(guild, config, ledger, snapshot.channels, current, renderChannelTopics(config, renderEmoji), recreate);
+    await applyExpressions(guild, config, ledger);
+    await applyCommunitySettings(guild, config, ledger);
+    await publishStatic(guild, config, ledger, renderEmoji);
+    return removeReplacedChannels(guild, ledger, recreate);
   }
 }

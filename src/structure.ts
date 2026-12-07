@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { PermissionFlagsBits, Routes } from 'discord.js';
+import { PermissionFlagsBits, RESTJSONErrorCodes, Routes } from 'discord.js';
 import type { APIGuildMember, APIRole, Guild } from 'discord.js';
 import { guildChannelFields, resolveChannel } from './config.js';
 import type { ChannelConfig, Config } from './config.js';
@@ -9,7 +9,7 @@ import { createRoleResolver } from './role-resolver.js';
 import { permissionMasks } from './roles.js';
 import type { Permissions } from './roles.js';
 import type { Ledger } from './state.js';
-import { withDiscordPermissions } from './discord-permissions.js';
+import { hasDiscordErrorCode, withDiscordPermissions } from './discord-permissions.js';
 
 export const auditReason = 'Builder Discord Bot: YAML configuration';
 const staticPermissions = PermissionFlagsBits.SendMessages | PermissionFlagsBits.SendMessagesInThreads
@@ -59,9 +59,20 @@ export function lookupId(ledger: Ledger, kind: 'roles' | 'channels' | 'emojis', 
 }
 
 export function orderedGuildRoles(roles: readonly APIRole[], guildId: string): APIRole[] {
-  // Discord ranks the older role higher when raw positions match.
   return roles.toSorted((left, right) => Number(right.id === guildId) - Number(left.id === guildId)
     || left.position - right.position || Number(BigInt(right.id) - BigInt(left.id)));
+}
+
+export async function deleteReplacedChannel(guild: Guild, id: string, key: string): Promise<boolean> {
+  try {
+    await withDiscordPermissions(`удаление заменённого канала ${key}`,
+      'Проверьте право «Управлять каналами» в старом канале и его категории.',
+      () => guild.client.rest.delete(Routes.channel(id), { reason: auditReason }));
+    return true;
+  } catch (error) {
+    if (!hasDiscordErrorCode(error, RESTJSONErrorCodes.UnknownChannel)) throw error;
+    return false;
+  }
 }
 
 async function applyRoleOrder(guild: Guild, roles: APIRole[], requested: ReadonlyMap<string, { key: string; position: number }>) {

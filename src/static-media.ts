@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
-import { DiscordAPIError, RESTJSONErrorCodes, Routes } from 'discord.js';
+import { RESTJSONErrorCodes, Routes } from 'discord.js';
 import type { APIEmbed, APIMessage, Guild } from 'discord.js';
 import { fileLimit } from './config.js';
 import type { Config } from './config.js';
+import { hasDiscordErrorCode } from './discord-permissions.js';
 import { decodeDataUri, readBounded, splitMessage } from './files.js';
 import { tenorGifUrl } from './media-sources.js';
 import type { Ledger } from './state.js';
@@ -42,7 +43,7 @@ export async function uploadStaticMedia(guild: Guild, config: Config, ledger: Le
       try {
         message = await rest.get(Routes.channelMessage(channel, saved[storageKey])) as APIMessage;
       } catch (error) {
-        if (!(error instanceof DiscordAPIError) || error.code !== RESTJSONErrorCodes.UnknownMessage) throw error;
+        if (!hasDiscordErrorCode(error, RESTJSONErrorCodes.UnknownMessage)) throw error;
       }
     }
     if (!message?.attachments[0]) {
@@ -95,7 +96,7 @@ export async function publishMediaIndex(guild: Guild, config: Config, ledger: Le
         if (current.content !== content) await rest.patch(route, { body });
         continue;
       } catch (error) {
-        if (!(error instanceof DiscordAPIError) || error.code !== RESTJSONErrorCodes.UnknownMessage) throw error;
+        if (!hasDiscordErrorCode(error, RESTJSONErrorCodes.UnknownMessage)) throw error;
       }
     }
     const message = await rest.post(Routes.channelMessages(channel), { body }) as APIMessage;
@@ -108,7 +109,7 @@ export async function publishMediaIndex(guild: Guild, config: Config, ledger: Le
     try {
       await rest.delete(Routes.channelMessage(channel, id));
     } catch (error) {
-      if (!(error instanceof DiscordAPIError) || error.code !== RESTJSONErrorCodes.UnknownMessage) throw error;
+      if (!hasDiscordErrorCode(error, RESTJSONErrorCodes.UnknownMessage)) throw error;
     }
     slots.pop();
     await ledger.save();

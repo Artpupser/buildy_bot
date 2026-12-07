@@ -1,6 +1,37 @@
 import { fileLimit } from './config.js';
 import { discordEmojiPattern } from './inline-emoji.js';
 
+interface ConfigAttachment {
+  readonly name: string;
+  readonly size: number;
+  readonly url: string;
+}
+
+export interface ConfigAttachments {
+  readonly yaml: ConfigAttachment;
+  readonly markdown: readonly ConfigAttachment[];
+}
+
+export async function downloadConfigAttachments({ yaml, markdown }: ConfigAttachments) {
+  if (!/\.ya?ml$/i.test(yaml.name)) throw new Error('Укажите файл .yml или .yaml.');
+  if (new Set(markdown.map((file) => file.name)).size !== markdown.length) {
+    throw new Error('Имена прикреплённых Markdown-файлов должны различаться.');
+  }
+  if (markdown.some((file) => !/\.md$/i.test(file.name))) throw new Error('Markdown-вложения должны иметь расширение .md.');
+  if (markdown.reduce((size, file) => size + file.size, yaml.size) > fileLimit) {
+    throw new Error('Суммарный размер YAML и Markdown не должен превышать 8 МБ.');
+  }
+  const [yamlBytes, markdownFiles] = await Promise.all([
+    discordDownload(yaml.url, yaml.size),
+    Promise.all(markdown.map(async (file) => [file.name, await discordDownload(file.url, file.size)] as const)),
+  ]);
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  return {
+    source: decoder.decode(yamlBytes),
+    markdown: new Map(markdownFiles.map(([name, bytes]) => [name, decoder.decode(bytes)])),
+  };
+}
+
 export async function discordDownload(value: string, limit = fileLimit): Promise<Buffer> {
   const url = new URL(value);
   if (url.protocol !== 'https:' || !['cdn.discordapp.com', 'media.discordapp.net'].includes(url.host)
