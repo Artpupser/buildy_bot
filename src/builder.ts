@@ -100,9 +100,13 @@ export class Builder {
     });
   }
 
-  export(guild: Guild, saved: boolean, media: boolean) {
-    return this.#store.run(guild.id, async (ledger) => {
-      const config = saved ? ledger.data.desired : await exportLive(guild, ledger, media);
+  export(guild: Guild, media: boolean) {
+    return this.#store.run(guild.id, async (ledger) => serializeConfig(await exportLive(guild, ledger, media)));
+  }
+
+  exportSaved(guildId: string) {
+    return this.#store.run(guildId, async (ledger) => {
+      const config = ledger.data.desired;
       if (!config) throw new Error('Для этого сервера ещё нет сохранённой конфигурации.');
       return serializeConfig(config);
     });
