@@ -41,7 +41,7 @@ Follow `.codex/skills/testing-skill/SKILL.md`
 | Редактор и справочник | HTTP, локальная проверка YAML, OpenAPI для Scalar и загрузка ресурсов интерфейса | `src/editor.ts`, `src/editor-assets.ts` |
 | Роли и разрешения | Наследование для бота и редактора, преобразование разрешений в маски Discord | `src/role-resolver.ts`, `src/roles.ts` |
 | Типы каналов | Типы и доступные настройки для YAML, Discord и формы | `src/channels.ts` |
-| Перетаскивание и предпросмотр | Общий механизм выбора позиции, предпросмотр дерева и перестановка списков | `editor/reorder.js`, `editor/preview-tree.js` |
+| Перетаскивание и предпросмотр | Перестановка списков, дерево каналов и полный предпросмотр сервера | `editor/reorder.js`, `editor/preview-tree.js`, `editor/server-preview.js` |
 | Статический контент | Публикации, медиатека и визуальный редактор постов | `src/static.ts`, `src/static-media.ts`, `editor/static-workspace.js` |
 | Эмодзи | Общий выбор эмодзи в редакторе и разрешение ссылок в форматируемом тексте | `editor/emoji-picker.js`, `src/inline-emoji.ts` |
 | Загрузка медиа | Оптимизация файлов по назначению при загрузке в редакторе | `src/media-optimize.ts`, `editor/media-upload.js` |

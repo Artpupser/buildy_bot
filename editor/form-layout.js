@@ -21,6 +21,7 @@ export const groups = [
   ['Виртуализация', [
     ['virtual-roles', 'Виртуальные роли', 'layers'], ['system-channels', 'Виртуальные системные каналы', 'server'],
   ]],
+  ['Предпросмотр', [['server-preview', 'Полный предпросмотр', 'grid']]],
   ['Файл', [['version', 'Версия формата', 'code']]],
 ];
 

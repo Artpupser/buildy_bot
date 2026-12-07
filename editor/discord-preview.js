@@ -1,4 +1,5 @@
 import MarkdownIt from '/assets/markdown-it.js';
+import { object } from './form-schema.js';
 import { element } from './form-controls.js';
 import { discordEmojiPattern, serverEmojiPattern } from '/assets/inline-emoji.js';
 
@@ -94,6 +95,20 @@ markdown.block.ruler.before('blockquote', 'discord_blocks', (state, start, end, 
   state.line = quote ? end : start + 1;
   return true;
 }, { alt: ['paragraph', 'reference', 'blockquote', 'list'] });
+
+export function assetPreview(spec) {
+  if (!spec || !object(spec.source)) return;
+  const src = spec.source.tenor ?? spec.source.data;
+  if (typeof src !== 'string') return;
+  return { src, title: spec.name || 'Медиа', audio: src.startsWith('data:audio/') };
+}
+
+export function postMediaPreview(post, library = {}) {
+  return [
+    ...(Array.isArray(post.media) ? post.media.map((key) => assetPreview(library?.[key])).filter(Boolean) : []),
+    ...(Array.isArray(post.gifs) ? post.gifs.filter((src) => typeof src === 'string').map((src) => ({ src, title: 'GIF из Tenor' })) : []),
+  ];
+}
 
 export function renderDiscordPreview(target, text, media = [], emojis = {}) {
   const body = element('div', 'discord-markdown');

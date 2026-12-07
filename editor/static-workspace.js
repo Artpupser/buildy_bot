@@ -1,7 +1,7 @@
 import { addIcon } from './icons.js';
 import { button, checkboxMenu, element, singleChoice } from './form-controls.js';
 import { nextKey, object, referenceChoices } from './form-schema.js';
-import { renderDiscordPreview } from './discord-preview.js';
+import { assetPreview, postMediaPreview, renderDiscordPreview } from './discord-preview.js';
 import { textEmojiPicker } from './emoji-picker.js';
 import { attachMediaUpload } from './media-upload.js';
 
@@ -18,13 +18,6 @@ function scriptLink(label, url) {
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
   return link;
-}
-
-function assetPreview(spec) {
-  if (!spec || !object(spec.source)) return;
-  const src = spec.source.tenor ?? spec.source.data;
-  if (typeof src !== 'string') return;
-  return { src, title: spec.name || 'Медиа', audio: src.startsWith('data:audio/') };
 }
 
 function postChannelChoices(root) {
@@ -127,10 +120,7 @@ export function renderStaticWorkspace(root, tab, state, actions) {
     editor.setAttribute('aria-label', 'Текст поста');
     editor.placeholder = 'Напишите сообщение…';
     editor.value = post.content?.text ?? '';
-    const media = [
-      ...(post.media ?? []).map((key) => assetPreview(library[key])).filter(Boolean),
-      ...(post.gifs ?? []).map((src) => ({ src, title: 'GIF из Tenor' })),
-    ];
+    const media = postMediaPreview(post, library);
     let frame;
     const count = element('span', 'post-length');
     function previewText() {

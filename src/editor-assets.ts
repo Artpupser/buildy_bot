@@ -25,6 +25,7 @@ const files = [
   ['/form-layout.js', 'form-layout.js', mime.js],
   ['/form-controls.js', 'form-controls.js', mime.js],
   ['/preview-tree.js', 'preview-tree.js', mime.js],
+  ['/server-preview.js', 'server-preview.js', mime.js],
   ['/reorder.js', 'reorder.js', mime.js],
   ['/form-schema.js', 'form-schema.js', mime.js],
   ['/form-document.js', 'form-document.js', mime.js],

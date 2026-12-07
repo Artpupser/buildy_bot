@@ -10,14 +10,14 @@ import { emojiPicker, textEmojiPicker } from './emoji-picker.js';
 import { renderDiscordPreview } from './discord-preview.js';
 import { openDocument, renameRecord, writeValue } from './form-document.js';
 import { renderStaticWorkspace } from './static-workspace.js';
-import { previewTree } from './preview-tree.js';
+import { previewRows, previewTree } from './preview-tree.js';
+import { renderServerPreview } from './server-preview.js';
 import { assignedPositions, createReorder, previewMove } from './reorder.js';
-
-const channelIcons = { category: 'folder', voice: 'sound', stage: 'sound', announcement: 'alert', forum: 'list', media: 'sticker' };
 
 export function createForm(navigation, content, onChange, onError) {
   let models;
   let draft;
+  const serverPreview = { collapsed: new Set() };
   let active = 'guild';
   let dirty = false;
   let opened = new Map();
@@ -649,21 +649,7 @@ export function createForm(navigation, content, onChange, onError) {
     let selected = channels ? selectedChannel : selectedRole;
     if (!selected || !Object.hasOwn(entries, selected)) selected = Object.keys(entries)[0];
     chooseItem([section], selected);
-    const rows = Object.entries(entries).map(([key, spec]) => {
-      let effective = spec;
-      if (!channels && object(spec)) {
-        try {
-          effective = roleResolver.merge(spec);
-        } catch {}
-      }
-      return {
-        key, label: effective?.name || key, position: effective?.position,
-        color: !channels && /^#[0-9a-f]{6}$/i.test(effective?.color ?? '') ? effective.color : undefined,
-        parent: channels ? spec?.parent : undefined,
-        category: channels && spec?.type === 'category',
-        icon: channels ? channelIcons[spec?.type] ?? 'hash' : 'role',
-      };
-    });
+    const rows = previewRows(entries, { channels, roleResolver });
     sidebar.append(previewTree(rows, {
       selected, collapsed: collapsedChannels, tree: channels, descending: !channels,
       label: channels ? 'Дерево каналов Discord' : 'Иерархия ролей Discord',
@@ -737,7 +723,7 @@ export function createForm(navigation, content, onChange, onError) {
     root = draft.toJS({ maxAliasCount: 0 }) ?? {};
     roleResolver = createRoleResolver(root['virtual-roles']);
     const properties = models.Config.properties;
-    if (!Object.hasOwn(properties, active) && !Object.hasOwn(staticSections, active)) active = 'version';
+    if (!Object.hasOwn(properties, active) && !Object.hasOwn(staticSections, active) && active !== 'server-preview') active = 'version';
     const sections = groups.flatMap(([, sections]) => sections);
     const section = sections.find(([key]) => key === active) ?? [active, active, 'grid'];
     const extra = Object.keys(properties).filter((key) => !sections.some(([id]) => id === key));
@@ -747,7 +733,7 @@ export function createForm(navigation, content, onChange, onError) {
       const group = element('div', 'navigation-group');
       group.append(element('h3', '', heading));
       for (const [key, label, glyph] of entries) {
-        if (!Object.hasOwn(properties, key) && !Object.hasOwn(staticSections, key)) continue;
+        if (!Object.hasOwn(properties, key) && !Object.hasOwn(staticSections, key) && key !== 'server-preview') continue;
         const item = button(label, () => navigate(key), glyph, 'navigation-item');
         item.dataset.section = key;
         if (Object.hasOwn(root, key)) {
@@ -770,6 +756,10 @@ export function createForm(navigation, content, onChange, onError) {
     content.replaceChildren(heading);
     const body = element('div', 'category-body');
     content.append(body);
+    if (active === 'server-preview') {
+      body.append(renderServerPreview(root, roleResolver, serverPreview));
+      return;
+    }
     if (Object.hasOwn(staticSections, active)) {
       body.append(renderStaticWorkspace(root, staticSections[active], staticState, {
         write, remove: (path) => draft.deleteIn(path), update, rerender: render, error: onError,
