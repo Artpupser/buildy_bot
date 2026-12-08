@@ -15,4 +15,4 @@ COPY --from=build /app/dist ./dist
 COPY editor ./editor
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg imagemagick && rm -rf /var/lib/apt/lists/* && install -d -o node -g node /app/data
 USER node
-CMD ["node", "dist/index.js"]
+CMD ["node", "dist/main.js"]

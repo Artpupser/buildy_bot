@@ -1,0 +1,106 @@
+import { GuildFeature } from 'discord.js';
+import type { APIGuild, Guild } from 'discord.js';
+import { inspectionStage, migrationStage } from '../../core/types/apply-progress.js';
+import type { Operation } from '../../core/contracts/operation.interface.js';
+import { readGuildSnapshot } from '../snapshots/snapshot.service.js';
+import { channelTopicLimits, maxChannelTopicLength } from '../resources/channels/channel-types.js';
+import type { Config } from '../configuration/schemas/config.schema.js';
+import { inspectCarlBot } from '../resources/features/carl-bot.js';
+import { planMigrations } from '../configuration/migrations/guild-migrations.js';
+import { applyExpressions } from '../resources/stickers/expressions.resource.js';
+import { applyGuildEmojis } from '../resources/emojis/emoji.resource.js';
+import type { RenderInlineEmoji } from '../resources/emojis/inline-emoji.js';
+import { applyGuildSettings } from '../resources/settings/guild-settings.js';
+import { communitySettingsSteps } from '../resources/settings/community.js';
+import { enableDiscovery } from '../resources/features/discovery.js';
+import type { Ledger } from '../state/state.service.js';
+import { publishStatic } from '../resources/webhooks/post.resource.js';
+import { applyChannels, deleteGuildChannel } from '../resources/channels/channel.resource.js';
+import { applyRoles } from '../resources/roles/role.resource.js';
+import type { ChannelRow } from '../../shared/types/channel-row.js';
+
+import { discoveryPreference } from '../../infrastructure/discord/capabilities.js';
+
+function renderChannelTopics(config: Config, renderEmoji: RenderInlineEmoji) {
+  const topics = new Map<string, string | null>();
+  for (const [key, spec] of Object.entries(config.channels ?? {})) {
+    if (spec.topic === undefined) continue;
+    const topic = spec.topic === null ? null : renderEmoji(spec.topic);
+    const limit = channelTopicLimits[spec.type] ?? maxChannelTopicLength;
+    if (topic && topic.length > limit) throw new Error(`Тема канала «${key}» с эмодзи превышает ${limit} символов.`);
+    topics.set(key, topic);
+  }
+  return topics;
+}
+
+async function applyGuildLayout(guild: Guild, config: Config, ledger: Ledger, channels: ChannelRow[],
+  current: APIGuild, topics: ReturnType<typeof renderChannelTopics>, recreate: boolean) {
+  const enablingCommunity = config.guild?.features?.includes('COMMUNITY') && !current.features.includes(GuildFeature.Community);
+  await applyChannels(guild, config, ledger, channels, topics, recreate, current, enablingCommunity ? 'base' : undefined);
+  const updated = await applyGuildSettings(guild, config, ledger, current);
+  if (enablingCommunity) await applyChannels(guild, config, ledger, channels, topics, recreate, updated, 'community');
+  return updated;
+}
+
+async function removeReplacedChannels(guild: Guild, ledger: Ledger, recreate: boolean) {
+  const pending = Object.entries(ledger.data.replacements);
+  if (pending.length && !recreate) {
+    throw new Error('Для удаления заменённых каналов завершите восстановление с recreate:true.');
+  }
+  let removed = 0;
+  for (const [id, key] of pending) {
+    if (await deleteGuildChannel(guild, id, `удаление заменённого канала ${key}`)) removed++;
+    delete ledger.data.replacements[id];
+    await ledger.save();
+  }
+  return removed;
+}
+
+export function createGuildReconciliation(guild: Guild, config: Config, ledger: Ledger, recreate: boolean, persist = false) {
+  const community = communitySettingsSteps(guild, config, ledger);
+  const hasEntries = (entries?: object) => entries !== undefined && Object.keys(entries).length > 0;
+  const roles = config.everyone || hasEntries(config.roles);
+  const emojis = hasEntries(config.emojis);
+  const layout = config.guild || hasEntries(config.channels);
+  const expressions = hasEntries(config.stickers) || hasEntries(config.soundboard);
+  const posts = config.webhooks || config['static-media'] || config['system-channels'] ||
+    Object.values(config.channels ?? {}).some((channel) => channel.static !== undefined);
+  const replacements = recreate || hasEntries(ledger.data.replacements);
+  const discovery = discoveryPreference(config.guild);
+  const labels = {
+    carl: 'Carl-bot',
+    roles: 'Роли и права доступа', emojis: 'Эмодзи',
+    layout: 'Каналы, профиль и настройки сервера', expressions: 'Стикеры и звуковая панель',
+    posts: 'Посты, вебхуки и медиа', replacements: 'Удаление заменённых каналов', discovery: 'Путешествия',
+  };
+
+  let snapshot: Awaited<ReturnType<typeof readGuildSnapshot>>;
+  let updated: APIGuild;
+  let renderEmoji: RenderInlineEmoji;
+  let removed = 0;
+  const operations: Operation[] = [];
+  const append = (id: string, label: string, run: Operation['run'], reporting = true) => {
+    const previous = operations.at(-1);
+    operations.push({ id, label, run, reporting, dependsOn: previous ? [previous.id] : [] });
+  };
+  append('inspection', inspectionStage, async () => { snapshot = await readGuildSnapshot(guild); });
+  append('migration', migrationStage, async () => {
+    const migrations = planMigrations(guild.id, config, ledger, snapshot);
+    await ledger.migrate(migrations, persist ? config : undefined);
+  });
+  if (roles) append('roles', labels.roles, () => applyRoles(guild, config, ledger, snapshot.roles, snapshot.current.features));
+  append('emojis', labels.emojis, async () => { renderEmoji = await applyGuildEmojis(guild, config, ledger); }, emojis);
+  append('layout', labels.layout, async () => {
+    updated = layout ? await applyGuildLayout(guild, config, ledger, snapshot.channels, snapshot.current,
+      renderChannelTopics(config, renderEmoji), recreate) : snapshot.current;
+  }, Boolean(layout));
+  if (expressions) append('expressions', labels.expressions, () => applyExpressions(guild, config, ledger));
+  for (const [index, stage] of community.entries()) append('community-' + index, stage.label, stage.run);
+  if (posts) append('posts', labels.posts, () => publishStatic(guild, config, ledger, renderEmoji));
+  if (replacements) append('replacements', labels.replacements, async () => {
+    removed = await removeReplacedChannels(guild, ledger, recreate);
+  });
+  if (discovery) append('discovery', labels.discovery, () => enableDiscovery(guild, config.guild, updated));
+  if (config['carl-bot']) append('carl-bot', labels.carl, () => inspectCarlBot(guild, config, ledger));
+  return { operations, result: () => ({ removed }) };
+}

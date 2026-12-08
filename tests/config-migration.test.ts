@@ -1,17 +1,17 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DiscordAPIError, Routes } from 'discord.js';
 import type { APIRole, Guild } from 'discord.js';
 import { zipSync } from 'fflate';
-import { expect, test } from 'vitest';
-import { Builder } from '../src/builder.js';
-import { inspectCarlBot } from '../src/carl-bot.js';
-import { packConfig, unpackConfig } from '../src/config-archive.js';
-import { configFormats, parseConfig, serializeConfig } from '../src/config-formats.js';
-import { materializeConfig } from '../src/config.js';
-import { planMigrations } from '../src/guild-migrations.js';
-import { Ledger } from '../src/state.js';
+import { expect, test, vi } from 'vitest';
+import { Builder } from '../src/modules/builder/builder.service.js';
+import { inspectCarlBot } from '../src/modules/resources/features/carl-bot.js';
+import { packConfig, unpackConfig } from '../src/modules/configuration/config.archive.js';
+import { configFormats, parseConfig, serializeConfig } from '../src/modules/configuration/config.parser.js';
+import { materializeConfig } from '../src/modules/configuration/config.normalizer.js';
+import { planMigrations } from '../src/modules/configuration/migrations/guild-migrations.js';
+import { Ledger } from '../src/modules/state/state.service.js';
 
 const guildId = '123456789012345678';
 const channelId = '223456789012345678';
@@ -139,4 +139,36 @@ test('Carl-bot checks only its guild member and supplies a manual dashboard hand
   expect(result).toContain(`<#${channelId}>`);
   expect(result).toContain(`<@&${roleId}>`);
   expect(result).toContain(`https://carl.gg/dashboard/${guildId}`);
+});
+
+test('plan reads and validates the same migration without editing Discord or saving state', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'builder-plan-'));
+  const configAttachments = {
+    config: { name: 'builder.yml', size: Buffer.byteLength(source), url: 'https://cdn.discordapp.com/attachments/builder.yml' },
+    markdown: [],
+  };
+  vi.stubGlobal('fetch', async () => new Response(source));
+  const readRoutes: string[] = [];
+  const guild = {
+    id: guildId,
+    client: { rest: { get: async (route: string) => {
+      readRoutes.push(route);
+      if (route === Routes.guild(guildId)) return { id: guildId, features: [] };
+      if (route === Routes.guildChannels(guildId)) return [{ id: channelId, name: 'Before', type: 0 }];
+      if (route === Routes.guildRoles(guildId)) return [{ id: roleId, name: 'Before', managed: false }];
+      throw Error(route);
+    } } },
+  } as unknown as Guild;
+  try {
+    const plan = await new Builder(directory).plan(guild, configAttachments, false);
+    expect(plan.migrations).toBe(2);
+    expect(plan.stages).toEqual([
+      'Чтение настроек Discord', 'Миграция каналов и ролей', 'Роли и права доступа', 'Каналы, профиль и настройки сервера',
+    ]);
+    expect(readRoutes).toEqual([Routes.guild(guildId), Routes.guildRoles(guildId), Routes.guildChannels(guildId)]);
+    expect(await readdir(directory)).toEqual([]);
+  } finally {
+    vi.unstubAllGlobals();
+    await rm(directory, { recursive: true, force: true });
+  }
 });

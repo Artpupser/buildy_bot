@@ -15,7 +15,7 @@ services:
   editor:
     profiles: [editor]
     build: *builder-build
-    command: ["node", "dist/editor.js"]
+    command: ["node", "dist/interfaces/web/server.js"]
     environment:
       BUILDER_EDITOR_HOST: 0.0.0.0
     ports:

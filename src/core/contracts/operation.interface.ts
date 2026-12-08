@@ -1,0 +1,8 @@
+import type { Resource } from './resource.interface.js';
+
+export interface Operation extends Resource {
+  readonly label: string;
+  readonly dependsOn: readonly string[];
+  readonly reporting: boolean;
+  run(): Promise<string | void>;
+}

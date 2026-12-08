@@ -10,11 +10,11 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "check": "tsc -p tsconfig.json --noEmit",
-    "start": "node --env-file-if-exists=.env dist/index.js",
-    "editor": "node --env-file-if-exists=.env dist/editor.js",
-    "cli": "node dist/cli.js",
+    "start": "node --env-file-if-exists=.env dist/main.js",
+    "editor": "node --env-file-if-exists=.env dist/interfaces/web/server.js",
+    "cli": "node dist/interfaces/cli/index.js",
     "test": "vitest run",
-    "lint": "biome lint src/config-formats.ts src/config-archive.ts src/guild-migrations.ts src/bot/dependencies.ts src/cli.ts"
+    "lint": "biome lint src/modules/configuration/config.parser.ts src/modules/configuration/config.archive.ts src/modules/configuration/migrations/guild-migrations.ts src/app/container.ts src/interfaces/cli/index.ts"
   },
   "dependencies": {
     "@sapphire/framework": "^6.0.0",
@@ -38,5 +38,5 @@
     "typescript": "6.0.3",
     "vitest": "^5.1.2"
   },
-  "main": "dist/index.js"
+  "main": "dist/main.js"
 }
