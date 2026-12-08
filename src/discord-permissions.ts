@@ -11,6 +11,9 @@ export async function withDiscordPermissions<T>(operation: string, hint: string,
     if (error instanceof DiscordAPIError && error.status === 404 && error.code === 0) {
       throw new Error(`Discord не нашёл ресурс для операции «${operation}» (HTTP 404).`, { cause: error });
     }
+    if (hasDiscordErrorCode(error, RESTJSONErrorCodes.FeatureTemporarilyDisabledServerSide)) {
+      throw new Error(`Discord отклонил операцию «${operation}» (40006). Настройка недоступна на этом сервере или не выполнены её требования.`, { cause: error });
+    }
     if (!hasDiscordErrorCode(error, RESTJSONErrorCodes.MissingPermissions)) throw error;
     throw new Error(`Discord отклонил операцию «${operation}» (50013). ${hint}`, { cause: error });
   }

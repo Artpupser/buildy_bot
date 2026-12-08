@@ -9,8 +9,8 @@ export const applyCommand: Subcommand = {
   build: (sub) => withRecreate(withFiles(sub.setName('apply').setDescription('Применить YAML к серверу'))),
   async execute({ interaction, builder }) {
     const recreate = interaction.options.getBoolean('recreate') ?? false;
-    const removed = await builder.applyAttachments(interaction.guild, readFiles(interaction), recreate);
+    const { removed, warning } = await builder.applyAttachments(interaction.guild, readFiles(interaction), recreate);
     const content = removed ? `Конфигурация применена. Пересоздано каналов: ${removed}.` : 'Конфигурация применена.';
-    await interaction.editReply({ content, allowedMentions });
+    await interaction.editReply({ content: warning ? `${content}\n${warning}` : content, allowedMentions });
   },
 };

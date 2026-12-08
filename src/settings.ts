@@ -1,13 +1,16 @@
 import { isDeepStrictEqual } from 'node:util';
-import { SnowflakeUtil, Routes } from 'discord.js';
+import { GuildFeature, RESTJSONErrorCodes, Routes, SnowflakeUtil } from 'discord.js';
 import type { APIGuild, APIGuildOnboarding, APIGuildWelcomeScreen, APIGuildWidgetSettings, APIAutoModerationRule, Guild } from 'discord.js';
 import { guildChannelFields, mutableFeatures } from './config.js';
 import type { Config } from './config.js';
-import { withDiscordPermissions } from './discord-permissions.js';
+import { hasDiscordErrorCode, withDiscordPermissions } from './discord-permissions.js';
 import { emojiFields } from './expressions.js';
 import type { Ledger } from './state.js';
 import { auditReason, channelId, lookupId } from './structure.js';
 
+const communitySetupFields = ['verification_level', 'default_message_notifications', 'explicit_content_filter',
+  'rules_channel_id', 'public_updates_channel_id'] as const;
+const guildPermissionHint = 'Проверьте право бота «Управлять сервером».';
 const communityPermissionHint = 'Проверьте право бота «Управлять сервером» и доступ к указанным каналам.';
 
 function checkGuildImages(desired: NonNullable<Config['guild']>, features: readonly string[]) {
@@ -25,8 +28,12 @@ export function fetchGuild(guild: Guild): Promise<APIGuild> {
   return guild.client.rest.get(Routes.guild(guild.id)) as Promise<APIGuild>;
 }
 
-export async function applyGuildSettings(guild: Guild, config: Config, ledger: Ledger, current: APIGuild) {
-  if (!config.guild) return;
+function discoveryPreference(desired: Config['guild']) {
+  return desired?.discoverable ?? desired?.features?.includes(GuildFeature.Discoverable);
+}
+
+export async function applyGuildSettings(guild: Guild, config: Config, ledger: Ledger, current: APIGuild): Promise<APIGuild> {
+  if (!config.guild) return current;
   const { features: desiredFeatures, discoverable, ...desired } = config.guild;
   checkGuildImages(desired, current.features);
   for (const field of guildChannelFields) {
@@ -37,20 +44,46 @@ export async function applyGuildSettings(guild: Guild, config: Config, ledger: L
   for (const [field, value] of Object.entries(desired)) {
     if (value !== current[field as keyof APIGuild]) body[field] = value;
   }
-  if (desiredFeatures !== undefined || discoverable !== undefined) {
-    const features = new Set<string>(current.features);
-    if (desiredFeatures !== undefined) {
-      for (const feature of mutableFeatures) features.delete(feature);
-      for (const feature of desiredFeatures) features.add(feature);
+  const features = new Set<string>(current.features);
+  if (desiredFeatures !== undefined) {
+    for (const feature of mutableFeatures) {
+      if (feature !== GuildFeature.Discoverable) features.delete(feature);
     }
-    if (discoverable === true) features.add('DISCOVERABLE');
-    if (discoverable === false) features.delete('DISCOVERABLE');
-    if (!isDeepStrictEqual([...features].sort(), [...current.features].sort())) body.features = [...features];
+    for (const feature of desiredFeatures) {
+      if (feature !== GuildFeature.Discoverable) features.add(feature);
+    }
   }
-  if (Object.keys(body).length) {
-    await withDiscordPermissions('настройка сервера', 'Проверьте право бота «Управлять сервером».',
-      () => guild.client.rest.patch(Routes.guild(guild.id), { body, reason: auditReason }));
+  if (discoveryPreference({ features: desiredFeatures, discoverable }) === false ||
+      (desiredFeatures !== undefined && !features.has(GuildFeature.Community))) {
+    features.delete(GuildFeature.Discoverable);
   }
+  if (!isDeepStrictEqual([...features].sort(), [...current.features].sort())) body.features = [...features];
+  const enablingCommunity = features.has(GuildFeature.Community) && !current.features.includes(GuildFeature.Community);
+  if (enablingCommunity) {
+    for (const field of communitySetupFields) {
+      body[field] = desired[field] === undefined ? current[field] : desired[field];
+    }
+  }
+  if (!Object.keys(body).length) return current;
+  return withDiscordPermissions(enablingCommunity ? 'включение сообщества' : 'настройка сервера', guildPermissionHint,
+    () => guild.client.rest.patch(Routes.guild(guild.id), { body, reason: auditReason }) as Promise<APIGuild>);
+}
+
+export async function enableDiscovery(guild: Guild, desired: Config['guild'], current: APIGuild): Promise<string | undefined> {
+  if (discoveryPreference(desired) !== true || current.features.includes(GuildFeature.Discoverable)) return;
+  if (!current.features.includes(GuildFeature.Community)) {
+    return '«Путешествия» пропущены: для каталога Discord нужно включить «Сообщество».';
+  }
+  return withDiscordPermissions('включение «Путешествий»', 'Проверьте право бота «Администратор».', async () => {
+    try {
+      await guild.client.rest.patch(Routes.guild(guild.id), {
+        body: { features: [...current.features, GuildFeature.Discoverable] }, reason: auditReason,
+      });
+    } catch (error) {
+      if (!hasDiscordErrorCode(error, RESTJSONErrorCodes.FeatureTemporarilyDisabledServerSide)) throw error;
+      return '«Путешествия» пропущены: Discord отклонил включение каталога (40006). Проверьте критерии в настройках сервера → «Доступ» → «Путешествия».';
+    }
+  });
 }
 
 export function fetchWelcome(guild: Guild) {

@@ -9,7 +9,7 @@ import { downloadConfigAttachments } from './files.js';
 import type { ConfigAttachments } from './files.js';
 import { resetGuild } from './guild-reset.js';
 import type { RenderInlineEmoji } from './inline-emoji.js';
-import { applyCommunitySettings, applyGuildSettings, fetchGuild } from './settings.js';
+import { applyCommunitySettings, applyGuildSettings, enableDiscovery, fetchGuild } from './settings.js';
 import { GuildStateStore } from './state.js';
 import type { Ledger } from './state.js';
 import { publishStatic } from './static.js';
@@ -32,8 +32,9 @@ async function applyGuildLayout(guild: Guild, config: Config, ledger: Ledger, ch
   current: APIGuild, topics: ReturnType<typeof renderChannelTopics>, recreate: boolean) {
   const enablingCommunity = config.guild?.features?.includes('COMMUNITY') && !current.features.includes(GuildFeature.Community);
   await applyChannels(guild, config, ledger, channels, topics, recreate, current, enablingCommunity ? 'base' : undefined);
-  await applyGuildSettings(guild, config, ledger, current);
-  if (enablingCommunity) await applyChannels(guild, config, ledger, channels, topics, recreate, current, 'community');
+  const updated = await applyGuildSettings(guild, config, ledger, current);
+  if (enablingCommunity) await applyChannels(guild, config, ledger, channels, topics, recreate, updated, 'community');
+  return updated;
 }
 
 async function removeReplacedChannels(guild: Guild, ledger: Ledger, recreate: boolean) {
@@ -116,10 +117,12 @@ export class Builder {
     const [current, snapshot] = await Promise.all([fetchGuild(guild), fetchStructure(guild)]);
     await applyRoles(guild, config, ledger, snapshot.roles, current.features);
     const renderEmoji = await applyGuildEmojis(guild, config, ledger);
-    await applyGuildLayout(guild, config, ledger, snapshot.channels, current, renderChannelTopics(config, renderEmoji), recreate);
+    const updated = await applyGuildLayout(guild, config, ledger, snapshot.channels, current, renderChannelTopics(config, renderEmoji), recreate);
     await applyExpressions(guild, config, ledger);
     await applyCommunitySettings(guild, config, ledger);
     await publishStatic(guild, config, ledger, renderEmoji);
-    return removeReplacedChannels(guild, ledger, recreate);
+    const removed = await removeReplacedChannels(guild, ledger, recreate);
+    const warning = await enableDiscovery(guild, config.guild, updated);
+    return { removed, warning };
   }
 }
