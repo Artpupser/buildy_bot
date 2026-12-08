@@ -1,5 +1,5 @@
-import { allowedMentions } from '../../bot/report-error.js';
 import type { Subcommand } from '../types.js';
+import { replyWithApplyReport } from './apply-report.js';
 import { withRecreate } from './options.js';
 
 export const restoreCommand: Subcommand = {
@@ -7,8 +7,8 @@ export const restoreCommand: Subcommand = {
   mutating: true,
   build: (sub) => withRecreate(sub.setName('restore').setDescription('Повторно применить сохранённый YAML и восстановить контент')),
   async execute({ interaction, builder }) {
-    const { warning } = await builder.restore(interaction.guild, interaction.options.getBoolean('recreate') ?? false);
-    const content = 'Сохранённая конфигурация применена повторно.';
-    await interaction.editReply({ content: warning ? `${content}\n${warning}` : content, allowedMentions });
+    const recreate = interaction.options.getBoolean('recreate') ?? false;
+    await replyWithApplyReport(interaction, 'Сохранённая конфигурация применена повторно.',
+      (progress) => builder.restore(interaction.guild, recreate, progress));
   },
 };

@@ -1,5 +1,6 @@
 import { GuildFeature } from 'discord.js';
 import type { APIGuild, Guild } from 'discord.js';
+import { ApplyProgress, inputStage, inspectionStage, restoreStage } from './apply-progress.js';
 import { channelTopicLimits, maxChannelTopicLength } from './channels.js';
 import { configSchema, materializeConfig, parseConfig, serializeConfig } from './config.js';
 import type { Config } from './config.js';
@@ -9,7 +10,7 @@ import { downloadConfigAttachments } from './files.js';
 import type { ConfigAttachments } from './files.js';
 import { resetGuild } from './guild-reset.js';
 import type { RenderInlineEmoji } from './inline-emoji.js';
-import { applyCommunitySettings, applyGuildSettings, enableDiscovery, fetchGuild } from './settings.js';
+import { applyGuildSettings, communitySettingsSteps, enableDiscovery, fetchGuild } from './settings.js';
 import { GuildStateStore } from './state.js';
 import type { Ledger } from './state.js';
 import { publishStatic } from './static.js';
@@ -67,29 +68,33 @@ export class Builder {
     return this.validate(source, markdown);
   }
 
-  async applyAttachments(guild: Guild, attachments: ConfigAttachments, recreate: boolean) {
-    const config = await this.validateAttachments(attachments);
-    return this.apply(guild, config, recreate);
+  async applyAttachments(guild: Guild, attachments: ConfigAttachments, recreate: boolean, progress = new ApplyProgress()) {
+    const config = await progress.run(inputStage, () => this.validateAttachments(attachments));
+    return this.apply(guild, config, recreate, progress);
   }
 
-  apply(guild: Guild, config: Config, recreate: boolean) {
+  apply(guild: Guild, config: Config, recreate: boolean, progress = new ApplyProgress()) {
     return this.#store.run(guild.id, async (ledger) => {
-      if (Object.keys(ledger.data.replacements).length) {
-        throw new Error('Восстановите предыдущую операцию через /builder restore recreate:true перед загрузкой нового YAML.');
-      }
-      ledger.data.desired = config;
-      await ledger.save();
-      return this.#reconcile(guild, config, ledger, recreate);
+      await progress.run('Сохранение YAML', async () => {
+        if (Object.keys(ledger.data.replacements).length) {
+          throw new Error('Восстановите предыдущую операцию через /builder restore recreate:true перед загрузкой нового YAML.');
+        }
+        ledger.data.desired = config;
+        await ledger.save();
+      });
+      return this.#reconcile(guild, config, ledger, recreate, progress);
     });
   }
 
-  restore(guild: Guild, recreate: boolean) {
+  restore(guild: Guild, recreate: boolean, progress = new ApplyProgress()) {
     return this.#store.run(guild.id, async (ledger) => {
-      const config = ledger.data.desired;
-      if (!config) throw new Error('Для этого сервера ещё нет сохранённой конфигурации.');
-      const parsed = configSchema.safeParse(config);
-      if (!parsed.success) throw new Error('Сохранённый YAML использует старый формат. Загрузите конфигурацию с разрешениями −1, 0 и 1.');
-      return this.#reconcile(guild, materializeConfig(parsed.data, new Map()), ledger, recreate);
+      const config = await progress.run(restoreStage, () => {
+        if (!ledger.data.desired) throw new Error('Для этого сервера ещё нет сохранённой конфигурации.');
+        const parsed = configSchema.safeParse(ledger.data.desired);
+        if (!parsed.success) throw new Error('Сохранённый YAML использует старый формат. Загрузите конфигурацию с разрешениями −1, 0 и 1.');
+        return materializeConfig(parsed.data, new Map());
+      });
+      return this.#reconcile(guild, config, ledger, recreate, progress);
     });
   }
 
@@ -113,16 +118,39 @@ export class Builder {
     });
   }
 
-  async #reconcile(guild: Guild, config: Config, ledger: Ledger, recreate: boolean) {
-    const [current, snapshot] = await Promise.all([fetchGuild(guild), fetchStructure(guild)]);
-    await applyRoles(guild, config, ledger, snapshot.roles, current.features);
-    const renderEmoji = await applyGuildEmojis(guild, config, ledger);
-    const updated = await applyGuildLayout(guild, config, ledger, snapshot.channels, current, renderChannelTopics(config, renderEmoji), recreate);
-    await applyExpressions(guild, config, ledger);
-    await applyCommunitySettings(guild, config, ledger);
-    await publishStatic(guild, config, ledger, renderEmoji);
-    const removed = await removeReplacedChannels(guild, ledger, recreate);
-    const warning = await enableDiscovery(guild, config.guild, updated);
-    return { removed, warning };
+  async #reconcile(guild: Guild, config: Config, ledger: Ledger, recreate: boolean, progress: ApplyProgress) {
+    const community = communitySettingsSteps(guild, config, ledger);
+    const hasEntries = (entries?: object) => entries !== undefined && Object.keys(entries).length > 0;
+    const roles = config.everyone || hasEntries(config.roles);
+    const emojis = hasEntries(config.emojis);
+    const layout = config.guild || hasEntries(config.channels);
+    const expressions = hasEntries(config.stickers) || hasEntries(config.soundboard);
+    const posts = config.webhooks || config['static-media'] || config['system-channels'] ||
+      Object.values(config.channels ?? {}).some((channel) => channel.static !== undefined);
+    const replacements = recreate || hasEntries(ledger.data.replacements);
+    const discovery = config.guild?.discoverable ?? config.guild?.features?.includes(GuildFeature.Discoverable);
+    const labels = {
+      roles: 'Роли и права доступа', emojis: 'Эмодзи',
+      layout: 'Каналы, профиль и настройки сервера', expressions: 'Стикеры и звуковая панель',
+      posts: 'Посты, вебхуки и медиа', replacements: 'Удаление заменённых каналов', discovery: 'Путешествия',
+    };
+    progress.plan([
+      inspectionStage, ...(roles ? [labels.roles] : []), ...(emojis ? [labels.emojis] : []),
+      ...(layout ? [labels.layout] : []), ...(expressions ? [labels.expressions] : []),
+      ...community.map(({ label }) => label), ...(posts ? [labels.posts] : []),
+      ...(replacements ? [labels.replacements] : []), ...(discovery ? [labels.discovery] : []),
+    ]);
+    const [current, snapshot] = await progress.run(inspectionStage, () => Promise.all([fetchGuild(guild), fetchStructure(guild)]));
+    if (roles) await progress.run(labels.roles, () => applyRoles(guild, config, ledger, snapshot.roles, current.features));
+    const reconcileEmojis = () => applyGuildEmojis(guild, config, ledger);
+    const renderEmoji = await (emojis ? progress.run(labels.emojis, reconcileEmojis) : reconcileEmojis());
+    const updated = layout ? await progress.run(labels.layout,
+      () => applyGuildLayout(guild, config, ledger, snapshot.channels, current, renderChannelTopics(config, renderEmoji), recreate)) : current;
+    if (expressions) await progress.run(labels.expressions, () => applyExpressions(guild, config, ledger));
+    for (const { label, run } of community) await progress.run(label, run, (reason) => reason || undefined);
+    if (posts) await progress.run(labels.posts, () => publishStatic(guild, config, ledger, renderEmoji));
+    const removed = replacements ? await progress.run(labels.replacements, () => removeReplacedChannels(guild, ledger, recreate)) : 0;
+    if (discovery) await progress.run(labels.discovery, () => enableDiscovery(guild, config.guild, updated), (reason) => reason);
+    return { removed };
   }
 }

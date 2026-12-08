@@ -213,6 +213,14 @@ export async function exportLive(guild: Guild, ledger: Ledger, media: boolean): 
     roles, channels, webhooks, 'system-channels': library ? { 'static-media': library } : undefined, 'static-media': staticMedia, automod, emojis: emojiConfig, stickers: stickerConfig, soundboard: soundConfig,
     widget: { enabled: widget.enabled, channel: widget.channel_id ? channelKeys.get(widget.channel_id) ?? null : null },
   };
+  const incident = live.incidents_data;
+  if (incident) {
+    const now = Date.now();
+    const active = (until: string | null) => until && Date.parse(until) > now ? until : undefined;
+    const invites = active(incident.invites_disabled_until);
+    const dms = active(incident.dms_disabled_until);
+    if (invites || dms) config.incidents = { invites_disabled_until: invites, dms_disabled_until: dms };
+  }
   if (live.features.includes(GuildFeature.Community)) {
     const onboarding = await fetchOnboarding(guild);
     config.onboarding = {

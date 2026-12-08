@@ -99,38 +99,44 @@ export function fetchAutoMod(guild: Guild) {
   return guild.client.rest.get(Routes.guildAutoModerationRules(guild.id)) as Promise<APIAutoModerationRule[]>;
 }
 
-export function applyCommunitySettings(guild: Guild, config: Config, ledger: Ledger) {
-  return withDiscordPermissions('настройка сообщества', communityPermissionHint,
-    () => reconcileCommunitySettings(guild, config, ledger));
-}
-
-async function reconcileCommunitySettings(guild: Guild, config: Config, ledger: Ledger) {
+export function communitySettingsSteps(guild: Guild, config: Config, ledger: Ledger) {
   const rest = guild.client.rest;
   const channel = (ref: string) => channelId(config, ledger, ref);
   const role = (ref: string) => lookupId(ledger, 'roles', ref);
-  if (config.widget) {
-    const desired = { enabled: config.widget.enabled, channel_id: config.widget.channel ? channel(config.widget.channel) : null };
+  const steps: { label: string; run: () => Promise<string | void> }[] = [];
+  const add = (label: string, run: () => Promise<string | void>) => {
+    steps.push({ label, run: () => withDiscordPermissions(label, communityPermissionHint, run) });
+  };
+  const { widget, 'welcome-screen': welcome, onboarding, incidents, automod } = config;
+  if (widget) add('Виджет', async () => {
+    const desired = { enabled: widget.enabled, channel_id: widget.channel ? channel(widget.channel) : null };
     if (!isDeepStrictEqual(desired, await fetchWidget(guild))) {
       await rest.patch(Routes.guildWidgetSettings(guild.id), { body: desired, reason: auditReason });
     }
-  }
-  if (config['welcome-screen']) {
-    const desired = config['welcome-screen'];
-    const welcome_channels = desired.channels.map((entry) => ({
+  });
+  if (welcome) add('Экран приветствия', async () => {
+    const welcome_channels = welcome.channels.map((entry) => ({
       channel_id: channel(entry.channel), description: entry.description, ...emojiFields(entry.emoji ?? null, ledger),
     }));
     await rest.patch(Routes.guildWelcomeScreen(guild.id), {
-      body: { enabled: desired.enabled, description: desired.description, welcome_channels }, reason: auditReason,
+      body: { enabled: welcome.enabled, description: welcome.description, welcome_channels }, reason: auditReason,
     });
-  }
-  if (config.onboarding) await applyOnboarding(guild, config.onboarding, channel, role, ledger);
-  if (config.incidents) {
-    const body = Object.fromEntries(Object.entries(config.incidents).filter(([, value]) =>
-      value === null || (value !== undefined && Date.parse(value) > Date.now())));
-    if (Object.keys(body).length) await rest.put(Routes.guildIncidentActions(guild.id), { body });
-  }
-
-  if (config.automod) await applyAutoMod(guild, config.automod, ledger, channel, role);
+  });
+  if (onboarding) add('Адаптация', () => applyOnboarding(guild, onboarding, channel, role, ledger));
+  if (incidents && Object.keys(incidents).length) add('Пауза ЛС и приглашений', async () => {
+    const now = Date.now();
+    const entries = Object.entries(incidents);
+    const active = entries.filter(([, value]) => value === null || (value !== undefined && Date.parse(value) > now));
+    if (active.length) await rest.put(Routes.guildIncidentActions(guild.id), { body: Object.fromEntries(active) });
+    const expired = entries.filter(([key]) => !active.some(([activeKey]) => activeKey === key)).map(([key]) =>
+      key === 'dms_disabled_until' ? 'личных сообщений' : 'приглашений');
+    if (expired.length) {
+      const remaining = active.length ? ' Действующие настройки применены.' : '';
+      return `Истёк срок паузы ${expired.join(' и ')}.${remaining}`;
+    }
+  });
+  if (automod && Object.keys(automod).length) add('AutoMod', () => applyAutoMod(guild, automod, ledger, channel, role));
+  return steps;
 }
 
 function isDefaultAutoModRule(rule: APIAutoModerationRule) {
