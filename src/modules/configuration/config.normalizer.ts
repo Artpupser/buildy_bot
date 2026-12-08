@@ -133,6 +133,12 @@ export function materializeConfig(config: Config, markdown?: ReadonlyMap<string,
   if (carl?.moderation?.role) roleRef(carl.moderation.role);
   if (carl?.moderation?.['log-channel']) declaredChannel(carl.moderation['log-channel'], systemChannelTypes);
   for (const role of carl?.autoroles ?? []) roleRef(role);
+  for (const entries of Object.values(carl?.modules ?? {})) {
+    for (const entry of entries) {
+      if (entry.channel) declaredChannel(entry.channel);
+      for (const role of entry.roles ?? []) roleRef(role);
+    }
+  }
   if (config['carl-bot']?.welcome) declaredChannel(config['carl-bot'].welcome.channel, systemChannelTypes);
   if (Buffer.byteLength(JSON.stringify(config)) > fileLimit) throw new Error('Проверенная конфигурация превышает 8 МиБ.');
   return config;

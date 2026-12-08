@@ -1,6 +1,3 @@
-import { button, element } from './form-controls.js';
-import { object } from './form-schema.js';
-
 export const staticSections = { 'content-posts': 'posts', 'content-tenor': 'tenor', 'static-media': 'library', 'system-channels': 'system' };
 export const customSections = new Set(['server-preview', 'boost-1', 'boost-2', 'boost-3', 'carl-bot', 'discovery', 'migrations']);
 
@@ -35,39 +32,11 @@ export const groups = [
   ['Файл', [['version', 'Версия формата', 'code']]],
 ];
 
-export function renderSectionNavigation(navigation, sectionSelect, { properties, root, active, navigate }) {
+export function listSections(properties) {
   const sections = groups.flatMap(([, entries]) => entries);
-  const extra = Object.keys(properties).filter((key) => !sections.some(([id]) => id === key));
-  const menu = extra.length ? [...groups, ['Другие настройки', extra.map((key) => [key, key, 'grid'])]] : groups;
-  const scroll = navigation.scrollTop;
-  navigation.replaceChildren();
-  sectionSelect.replaceChildren();
-  for (const [heading, entries] of menu) {
-    const group = element('div', 'navigation-group');
-    const choices = element('optgroup');
-    choices.label = heading;
-    group.append(element('h3', '', heading));
-    for (const [key, label, glyph] of entries) {
-      if (!Object.hasOwn(properties, key) && !Object.hasOwn(staticSections, key) && !customSections.has(key)) continue;
-      const item = button(label, () => navigate(key), glyph, 'navigation-item');
-      item.dataset.section = key;
-      if (object(root[key]) && properties[key]?.additionalProperties) {
-        const count = element('span', 'navigation-state', String(Object.keys(root[key]).length));
-        count.setAttribute('aria-hidden', 'true');
-        item.append(count);
-      }
-      if (key === active) item.setAttribute('aria-current', 'true');
-      group.append(item);
-      choices.append(new Option(label, key));
-    }
-    if (choices.childElementCount) {
-      navigation.append(group);
-      sectionSelect.append(choices);
-    }
-  }
-  navigation.scrollTop = scroll;
-  sectionSelect.value = active;
-  return sections.find(([key]) => key === active) ?? [active, active, 'grid'];
+  const known = new Set(sections.map(([id]) => id));
+  const extra = Object.keys(properties).filter((key) => !known.has(key));
+  return extra.length ? [...groups, ['Другие настройки', extra.map((key) => [key, key, 'grid'])]] : groups;
 }
 
 export const labels = {

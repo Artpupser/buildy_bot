@@ -1,5 +1,7 @@
-export function buildConfigPrompt(task, yaml, models, format = 'yml') {
-  const filename = 'builder.' + format;
+import type { Format, Models } from '../../core/types';
+
+export function buildConfigPrompt(task: string, yaml: string, models: Models, format: Format = 'yml') {
+  const filename = `builder.${format}`;
   const schema = JSON.stringify({ components: { schemas: models } }, null, 2);
   return [
     'Ты заполняешь конфигурацию Discord Builder по задаче ниже.',

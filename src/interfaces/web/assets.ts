@@ -10,19 +10,12 @@ export const mime = {
 } as const;
 
 const files = [
-  ['/', 'index.html', mime.html],
-  ['/editor.css', 'editor.css', mime.css],
-  ['/dialogs.css', 'dialogs.css', mime.css],
-  ['/editor.js', 'editor.js', mime.js],
-  ['/draft-cache.js', 'draft-cache.js', mime.js],
-  ['/ai-prompt.js', 'ai-prompt.js', mime.js],
   ['/form.js', 'form.js', mime.js],
   ['/static-workspace.js', 'static-workspace.js', mime.js],
   ['/discord-preview.js', 'discord-preview.js', mime.js],
   ['/emoji-picker.js', 'emoji-picker.js', mime.js],
   ['/assets/emoji-catalog.json', 'emoji-catalog.json', mime.json],
   ['/media-upload.js', 'media-upload.js', mime.js],
-  ['/static-workspace.css', 'static-workspace.css', mime.css],
   ['/form-layout.js', 'form-layout.js', mime.js],
   ['/form-controls.js', 'form-controls.js', mime.js],
   ['/preview-tree.js', 'preview-tree.js', mime.js],
@@ -36,9 +29,19 @@ const files = [
 ] as const;
 export const editorAssets = new Map<string, { type: string; body: Buffer | string }>(
   await Promise.all(files.map(async ([route, file, type]) => [
-    route, { type, body: await readFile(new URL(`../../../editor/${file}`, import.meta.url)) },
+    route, { type, body: await readFile(new URL(
+      `../../../editor/${route.startsWith('/reference') || file === 'emoji-catalog.json' ? '' : 'legacy/'}${file}`, import.meta.url,
+    )) },
   ] as const)),
 );
+const frontend = fileURLToPath(new URL('../../editor-ui/', import.meta.url));
+const frontendFiles = await readdir(frontend, { recursive: true, withFileTypes: true });
+await Promise.all(frontendFiles.filter((entry) => entry.isFile()).map(async (entry) => {
+  const file = join(entry.parentPath, entry.name);
+  const name = relative(frontend, file).split(sep).join('/');
+  const type = name.endsWith('.html') ? mime.html : name.endsWith('.css') ? mime.css : mime.js;
+  editorAssets.set(name === 'index.html' ? '/' : '/ui/' + name, { type, body: await readFile(file) });
+}));
 const yamlBrowser = fileURLToPath(new URL('./browser/', import.meta.resolve('yaml/package.json')));
 const modules = await readdir(yamlBrowser, { recursive: true, withFileTypes: true });
 await Promise.all(modules.filter((entry) => entry.isFile() && entry.name.endsWith('.js')).map(async (entry) => {

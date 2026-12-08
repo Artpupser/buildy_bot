@@ -4,6 +4,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN npm install --global pnpm@12.21.0 && pnpm install --frozen-lockfile
 COPY tsconfig.json ./
 COPY src ./src
+COPY editor ./editor
 RUN pnpm build && pnpm prune --prod
 
 FROM docker.io/library/node:24-bookworm-slim

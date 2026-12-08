@@ -1,0 +1,13 @@
+.builder-content { min-width: 0; width: min(100%, 1600px); margin-inline: auto; }
+.builder-navigation { overflow: auto; overscroll-behavior: contain; }
+.builder-toolbar { min-height: 100%; }
+.builder-source textarea { font-family: var(--mono); tab-size: 2; }
+.builder-content .form-content, .carl-workspace {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--mantine-radius-md);
+}
+.carl-preview { min-width: 0; overflow-wrap: anywhere; }
+.carl-preview .discord-message { padding: .5rem; }
+.builder-header, .mantine-AppShell-navbar { background: var(--panel); }
+@media (max-width: 47.99em) {
+  .builder-toolbar { gap: .3rem; align-content: center; }
+}

@@ -8,13 +8,14 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "check": "tsc -p tsconfig.json --noEmit",
+    "build": "tsc -p tsconfig.json && pnpm build:editor",
+    "check": "tsc -p tsconfig.json --noEmit && tsc -p editor/tsconfig.json",
     "start": "node --env-file-if-exists=.env dist/main.js",
     "editor": "node --env-file-if-exists=.env dist/interfaces/web/server.js",
     "cli": "node dist/interfaces/cli/index.js",
     "test": "vitest run",
-    "lint": "biome lint src/modules/configuration/config.parser.ts src/modules/configuration/config.archive.ts src/modules/configuration/migrations/guild-migrations.ts src/app/container.ts src/interfaces/cli/index.ts"
+    "lint": "biome lint src/modules/configuration/config.parser.ts src/modules/configuration/config.archive.ts src/modules/configuration/migrations/guild-migrations.ts src/app/container.ts src/interfaces/cli/index.ts editor/src",
+    "build:editor": "tsc -p editor/tsconfig.json && vite build --config editor/vite.config.ts"
   },
   "dependencies": {
     "@sapphire/framework": "^6.0.0",
@@ -26,6 +27,7 @@
     "parse5": "8.1.1",
     "reflect-metadata": "^0.2.2",
     "smol-toml": "^1.9.1",
+    "tagscript": "^3.0.0",
     "tsyringe": "^4.10.0",
     "yaml": "2.9.1",
     "yauzl": "^3.4.0",
@@ -33,9 +35,18 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",
+    "@mantine/core": "^9.9.0",
+    "@mantine/hooks": "^9.9.0",
+    "@tabler/icons-react": "^3.55.0",
     "@types/node": "24.19.2",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "@types/yauzl": "^3.4.0",
+    "idb": "^8.0.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "6.0.3",
+    "vite": "^8.4.1",
     "vitest": "^5.1.2"
   },
   "main": "dist/main.js"

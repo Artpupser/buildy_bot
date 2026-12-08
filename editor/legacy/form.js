@@ -1,6 +1,6 @@
 import { isMap, isSeq } from '/assets/yaml/dist/index.js';
 import { addIcon } from './icons.js';
-import { groups, renderSectionNavigation, staticSections, customSections, labels, recordNames, choiceLabel, channelTemplates, newRecordNames } from './form-layout.js';
+import { listSections, staticSections, customSections, labels, recordNames, choiceLabel, channelTemplates, newRecordNames } from './form-layout.js';
 import { button, element, singleChoice, checkboxMenu, permissionRows } from './form-controls.js';
 import { createSchema, object, schemaOptions, referenceChoices, nextKey } from './form-schema.js';
 
@@ -14,7 +14,7 @@ import { previewRows, previewTree } from './preview-tree.js';
 import { renderServerPreview } from './server-preview.js';
 import { assignedPositions, createReorder, previewMove } from './reorder.js';
 
-export function createForm({ navigation, sectionSelect, content, onChange, onError }) {
+export function createForm({ content, onChange, onError, onNavigate }) {
   let models;
   let draft;
   const serverPreview = { collapsed: new Set() };
@@ -95,13 +95,12 @@ export function createForm({ navigation, sectionSelect, content, onChange, onErr
     opened.set(focusTarget, true);
   }
 
-  sectionSelect.addEventListener('change', () => navigate(sectionSelect.value));
 
   function navigate(section) {
     active = section;
     render();
     content.scrollTop = 0;
-    navigation.querySelector('[aria-current="true"]')?.focus();
+    onNavigate?.(active);
   }
 
   function refreshRemoveAction(path) {
@@ -530,7 +529,7 @@ export function createForm({ navigation, sectionSelect, content, onChange, onErr
     }
     if (!options.length) {
       const section = ['categories', 'channels-and-tags'].includes(kind) ? 'channels' : kind;
-      const title = groups.flatMap(([, entries]) => entries).find(([key]) => key === section)?.[1];
+      const title = listSections(models.Config.properties).flatMap(([, entries]) => entries).find(([key]) => key === section)?.[1];
       if (title && section !== active) target.append(button(`Открыть раздел «${title}»`, () => navigate(section), undefined, 'quiet'));
     }
   }
@@ -757,19 +756,6 @@ export function createForm({ navigation, sectionSelect, content, onChange, onErr
       }
       return;
     }
-    if (active === 'carl-bot') {
-      const fields = element('div', 'form-fields');
-      for (const [key, schema] of Object.entries(properties['carl-bot'].properties)) {
-        fields.append(field(schema, ['carl-bot', key], root['carl-bot']?.[key], labels[key]));
-      }
-      body.append(fields);
-      links.append(featureLink('Открыть панель Carl-bot', 'https://carl.gg/'),
-        featureLink('Модерация', 'https://docs.carl.gg/#/moderation'),
-        featureLink('Автороли', 'https://docs.carl.gg/#/roles'),
-        featureLink('Автоприветствие', 'https://docs.carl.gg/#/greetings'));
-      body.append(links);
-      return;
-    }
     const fields = element('div', 'form-fields');
     const keys = {
       'boost-1': ['icon', 'splash', 'premium_progress_bar_enabled'],
@@ -806,7 +792,7 @@ export function createForm({ navigation, sectionSelect, content, onChange, onErr
     roleResolver = createRoleResolver(root['virtual-roles']);
     const properties = models.Config.properties;
     if (!Object.hasOwn(properties, active) && !Object.hasOwn(staticSections, active) && !customSections.has(active)) active = 'version';
-    const section = renderSectionNavigation(navigation, sectionSelect, { properties, root, active, navigate });
+    const section = listSections(properties).flatMap(([, entries]) => entries).find(([key]) => key === active) ?? [active, active, 'grid'];
     const schema = properties[active];
     const value = Object.hasOwn(root, active) ? root[active] : undefined;
     const heading = element('div', 'category-heading');
@@ -871,6 +857,7 @@ export function createForm({ navigation, sectionSelect, content, onChange, onErr
   }
 
   return {
+    navigate,
     load(text, nextModels) {
       models = nextModels;
       schemaTools = createSchema(models);

@@ -1,3 +1,4 @@
+import { carlModules } from '../../resources/features/carl-catalog.js';
 import { Locale } from 'discord.js';
 import { z } from 'zod';
 import {
@@ -196,7 +197,21 @@ const origin = z.strictObject({
   channels: z.record(key, migrationId).optional().describe('Discord ID каналов из экспорта сервера.'),
   roles: z.record(key, migrationId).optional().describe('Discord ID ролей из экспорта сервера.'),
 });
+const carlEmbed = z.strictObject({
+  title: z.string().max(256).optional().describe('Заголовок вложения в редакторе Embed Carl-bot.'),
+  description: z.string().max(4096).optional().describe('Описание вложения Carl-bot.'),
+  color: z.string().regex(/^#[0-9a-f]{6}$/i).optional().describe('Цвет полосы вложения в формате #RRGGBB.'),
+}).describe('Базовое вложение. Оно переносится в Embed Builder и служит основой для блоков embed в TagScript.');
+const carlHandoff = z.strictObject({
+  name: name.describe('Название настройки, объявления или шаблона Carl-bot.'),
+  channel: channelRef.optional().describe('Канал из конфигурации для переноса в Carl-bot.'),
+  roles: z.array(roleRefSchema).optional().describe('Роли из конфигурации для переноса в Carl-bot.'),
+  script: z.string().max(25_000).optional().describe('Исходник TagScript для поддерживающего его поля Carl-bot. Builder не запускает команды из шаблона.'),
+  embed: carlEmbed.optional(),
+  settings: z.string().max(8_000).optional().describe('Параметры или команды, которые администратор перенесёт в Carl-bot.'),
+}).describe('Одна настройка для переноса через официальную панель или команду Carl-bot.');
 const carlBot = z.strictObject({
+  modules: z.partialRecord(z.enum(carlModules), z.array(carlHandoff)).optional().describe('Черновики настроек бесплатных модулей Carl-bot. Они сохраняются в экспорте Builder для ручного переноса.'),
   moderation: z.strictObject({
     role: roleRefSchema.optional().describe('Роль модераторов для настройки в Carl-bot.'),
     'log-channel': channelRef.meta({ 'x-editor-channel-types': systemChannelTypes }).optional().describe('Текстовый канал журнала модерации Carl-bot.'),
@@ -204,7 +219,8 @@ const carlBot = z.strictObject({
   autoroles: z.array(roleRefSchema).optional().describe('Роли для ручной настройки автовыдачи в панели установленного Carl-bot. Builder разрешает ключи в реальные Discord ID.'),
   welcome: z.strictObject({
     channel: channelRef.meta({ 'x-editor-channel-types': systemChannelTypes }).describe('Канал приветствий для настройки в панели установленного Carl-bot.'),
-    message: z.string().trim().min(1).max(2000).describe('Текст приветствия для переноса в панель Carl-bot.'),
+    message: z.string().trim().min(1).max(2000).describe('Текст приветствия на TagScript для переноса в панель Carl-bot.'),
+    embed: carlEmbed.optional(),
   }).optional().describe('Настройки приветствия для ручного переноса в Carl-bot.'),
 }).describe('Проверка наличия Carl-bot и подготовка настроек для его официальной панели. При отсутствии бота этап пропускается.');
 
