@@ -8,6 +8,8 @@ import { emojiFields } from './expressions.js';
 import type { Ledger } from './state.js';
 import { auditReason, channelId, lookupId } from './structure.js';
 
+const communityPermissionHint = 'Проверьте право бота «Управлять сервером» и доступ к указанным каналам.';
+
 export function fetchGuild(guild: Guild): Promise<APIGuild> {
   return guild.client.rest.get(Routes.guild(guild.id)) as Promise<APIGuild>;
 }
@@ -49,7 +51,7 @@ export function fetchAutoMod(guild: Guild) {
 }
 
 export function applyCommunitySettings(guild: Guild, config: Config, ledger: Ledger) {
-  return withDiscordPermissions('настройка сообщества', 'Проверьте право бота «Управлять сервером» и доступ к указанным каналам.',
+  return withDiscordPermissions('настройка сообщества', communityPermissionHint,
     () => reconcileCommunitySettings(guild, config, ledger));
 }
 
@@ -82,6 +84,16 @@ async function reconcileCommunitySettings(guild: Guild, config: Config, ledger: 
   if (config.automod) await applyAutoMod(guild, config.automod, ledger, channel, role);
 }
 
+function comparableActions(actions: readonly { type: number; metadata?: object }[]) {
+  return actions.map(({ type, metadata }) => ({
+    type, metadata: Object.fromEntries(Object.entries(metadata ?? {}).filter(([, value]) => value != null)),
+  }));
+}
+
+function sameIds(wanted: string[] | undefined, current: string[]) {
+  return wanted === undefined || isDeepStrictEqual([...wanted].sort(), [...current].sort());
+}
+
 async function applyAutoMod(guild: Guild, rules: NonNullable<Config['automod']>, ledger: Ledger,
   channel: (ref: string) => string, role: (ref: string) => string) {
   const rest = guild.client.rest;
@@ -103,9 +115,21 @@ async function applyAutoMod(guild: Guild, rules: NonNullable<Config['automod']>,
       name: spec.name, event_type: spec.trigger_type === 6 ? 2 : 1, trigger_metadata: spec.trigger_metadata,
       enabled: spec.enabled, actions, exempt_channels: spec['exempt-channels']?.map(channel), exempt_roles: spec['exempt-roles']?.map(role),
     };
-    const result = existing
-      ? await rest.patch(Routes.guildAutoModerationRule(guild.id, existing.id), { body, reason: auditReason })
-      : await rest.post(Routes.guildAutoModerationRules(guild.id), { body: { ...body, trigger_type: spec.trigger_type }, reason: auditReason });
+    if (existing && existing.name === body.name && existing.event_type === body.event_type
+      && (body.enabled === undefined || existing.enabled === body.enabled)
+      && Object.entries(body.trigger_metadata ?? {}).every(([field, value]) => {
+        const current = existing.trigger_metadata[field as keyof typeof existing.trigger_metadata];
+        return isDeepStrictEqual(Array.isArray(value) ? [...value].sort() : value, Array.isArray(current) ? [...current].sort() : current);
+      })
+      && isDeepStrictEqual(comparableActions(existing.actions), comparableActions(body.actions))
+      && sameIds(body.exempt_channels, existing.exempt_channels) && sameIds(body.exempt_roles, existing.exempt_roles)) {
+      await ledger.bind('automod', key, existing.id);
+      continue;
+    }
+    const result = await withDiscordPermissions(`настройка правила AutoMod «${key}»`, communityPermissionHint,
+      () => existing
+        ? rest.patch(Routes.guildAutoModerationRule(guild.id, existing.id), { body, reason: auditReason })
+        : rest.post(Routes.guildAutoModerationRules(guild.id), { body: { ...body, trigger_type: spec.trigger_type }, reason: auditReason }));
     const rule = result as APIAutoModerationRule;
     if (!existing) current.push(rule);
     await ledger.bind('automod', key, rule.id);
