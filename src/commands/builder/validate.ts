@@ -5,9 +5,9 @@ import { readFiles } from './read-files.js';
 
 export const validateCommand: Subcommand = {
   name: 'validate',
-  build: (sub) => withFiles(sub.setName('validate').setDescription('Проверить YAML и ссылки на файлы')),
+  build: (sub) => withFiles(sub.setName('validate').setDescription('Проверить конфигурацию и ссылки на файлы')),
   async execute({ interaction, builder }) {
     await builder.validateAttachments(readFiles(interaction));
-    await interaction.editReply({ content: 'YAML и ссылки на файлы прошли проверку.', allowedMentions });
+    await interaction.editReply({ content: 'Конфигурация и ссылки на файлы прошли проверку.', allowedMentions });
   },
 };

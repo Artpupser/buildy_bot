@@ -1,9 +1,14 @@
 import { GuildFeature } from 'discord.js';
 import type { APIGuild, Guild } from 'discord.js';
-import { ApplyProgress, inputStage, inspectionStage, restoreStage } from './apply-progress.js';
+import { ApplyProgress, inputStage, inspectionStage, migrationStage, restoreStage } from './apply-progress.js';
 import { channelTopicLimits, maxChannelTopicLength } from './channels.js';
-import { configSchema, materializeConfig, parseConfig, serializeConfig } from './config.js';
+import { configSchema, materializeConfig } from './config.js';
 import type { Config } from './config.js';
+import { inspectCarlBot } from './carl-bot.js';
+import { packConfig } from './config-archive.js';
+import type { ExportOptions } from './config-archive.js';
+import { parseConfig } from './config-formats.js';
+import { planMigrations } from './guild-migrations.js';
 import { exportLive } from './export.js';
 import { applyExpressions, applyGuildEmojis } from './expressions.js';
 import { downloadConfigAttachments } from './files.js';
@@ -64,8 +69,7 @@ export class Builder {
   }
 
   async validateAttachments(attachments: ConfigAttachments) {
-    const { source, markdown } = await downloadConfigAttachments(attachments);
-    return this.validate(source, markdown);
+    return downloadConfigAttachments(attachments);
   }
 
   async applyAttachments(guild: Guild, attachments: ConfigAttachments, recreate: boolean, progress = new ApplyProgress()) {
@@ -75,14 +79,10 @@ export class Builder {
 
   apply(guild: Guild, config: Config, recreate: boolean, progress = new ApplyProgress()) {
     return this.#store.run(guild.id, async (ledger) => {
-      await progress.run('Сохранение YAML', async () => {
-        if (Object.keys(ledger.data.replacements).length) {
-          throw new Error('Восстановите предыдущую операцию через /builder restore recreate:true перед загрузкой нового YAML.');
-        }
-        ledger.data.desired = config;
-        await ledger.save();
-      });
-      return this.#reconcile(guild, config, ledger, recreate, progress);
+      if (Object.keys(ledger.data.replacements).length) {
+        throw new Error('Восстановите предыдущую операцию через /builder restore recreate:true перед загрузкой новой конфигурации.');
+      }
+      return this.#reconcile(guild, config, ledger, recreate, progress, true);
     });
   }
 
@@ -106,19 +106,19 @@ export class Builder {
     });
   }
 
-  export(guild: Guild, media: boolean) {
-    return this.#store.run(guild.id, async (ledger) => serializeConfig(await exportLive(guild, ledger, media)));
+  export(guild: Guild, media: boolean, options?: ExportOptions) {
+    return this.#store.run(guild.id, async (ledger) => packConfig(await exportLive(guild, ledger, media), options));
   }
 
-  exportSaved(guildId: string) {
+  exportSaved(guildId: string, options?: ExportOptions) {
     return this.#store.run(guildId, async (ledger) => {
       const config = ledger.data.desired;
       if (!config) throw new Error('Для этого сервера ещё нет сохранённой конфигурации.');
-      return serializeConfig(config);
+      return packConfig(config, options);
     });
   }
 
-  async #reconcile(guild: Guild, config: Config, ledger: Ledger, recreate: boolean, progress: ApplyProgress) {
+  async #reconcile(guild: Guild, config: Config, ledger: Ledger, recreate: boolean, progress: ApplyProgress, persist = false) {
     const community = communitySettingsSteps(guild, config, ledger);
     const hasEntries = (entries?: object) => entries !== undefined && Object.keys(entries).length > 0;
     const roles = config.everyone || hasEntries(config.roles);
@@ -130,17 +130,22 @@ export class Builder {
     const replacements = recreate || hasEntries(ledger.data.replacements);
     const discovery = config.guild?.discoverable ?? config.guild?.features?.includes(GuildFeature.Discoverable);
     const labels = {
+      carl: 'Carl-bot',
       roles: 'Роли и права доступа', emojis: 'Эмодзи',
       layout: 'Каналы, профиль и настройки сервера', expressions: 'Стикеры и звуковая панель',
       posts: 'Посты, вебхуки и медиа', replacements: 'Удаление заменённых каналов', discovery: 'Путешествия',
     };
     progress.plan([
-      inspectionStage, ...(roles ? [labels.roles] : []), ...(emojis ? [labels.emojis] : []),
+      inspectionStage, migrationStage, ...(roles ? [labels.roles] : []), ...(emojis ? [labels.emojis] : []),
       ...(layout ? [labels.layout] : []), ...(expressions ? [labels.expressions] : []),
       ...community.map(({ label }) => label), ...(posts ? [labels.posts] : []),
-      ...(replacements ? [labels.replacements] : []), ...(discovery ? [labels.discovery] : []),
+      ...(replacements ? [labels.replacements] : []), ...(discovery ? [labels.discovery] : []), ...(config['carl-bot'] ? [labels.carl] : []),
     ]);
     const [current, snapshot] = await progress.run(inspectionStage, () => Promise.all([fetchGuild(guild), fetchStructure(guild)]));
+    await progress.run(migrationStage, async () => {
+      const plan = planMigrations(guild.id, config, ledger, snapshot);
+      await ledger.migrate(plan, persist ? config : undefined);
+    });
     if (roles) await progress.run(labels.roles, () => applyRoles(guild, config, ledger, snapshot.roles, current.features));
     const reconcileEmojis = () => applyGuildEmojis(guild, config, ledger);
     const renderEmoji = await (emojis ? progress.run(labels.emojis, reconcileEmojis) : reconcileEmojis());
@@ -151,6 +156,7 @@ export class Builder {
     if (posts) await progress.run(labels.posts, () => publishStatic(guild, config, ledger, renderEmoji));
     const removed = replacements ? await progress.run(labels.replacements, () => removeReplacedChannels(guild, ledger, recreate)) : 0;
     if (discovery) await progress.run(labels.discovery, () => enableDiscovery(guild, config.guild, updated), (reason) => reason);
+    if (config['carl-bot']) await progress.run(labels.carl, () => inspectCarlBot(guild, config, ledger), (reason) => reason);
     return { removed };
   }
 }

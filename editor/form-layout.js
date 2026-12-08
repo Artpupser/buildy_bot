@@ -2,7 +2,7 @@ import { button, element } from './form-controls.js';
 import { object } from './form-schema.js';
 
 export const staticSections = { 'content-posts': 'posts', 'content-tenor': 'tenor', 'static-media': 'library', 'system-channels': 'system' };
-export const customSections = new Set(['server-preview', 'boost-1', 'boost-2', 'boost-3', 'carl-bot', 'discovery']);
+export const customSections = new Set(['server-preview', 'boost-1', 'boost-2', 'boost-3', 'carl-bot', 'discovery', 'migrations']);
 
 export const groups = [
   ['Сервер', [
@@ -29,6 +29,7 @@ export const groups = [
   ['Буст-функции', [
     ['boost-1', 'Уровень 1', 'layers'], ['boost-2', 'Уровень 2', 'layers'], ['boost-3', 'Уровень 3', 'layers'],
   ]],
+  ['Миграция', [['migrations', 'Каналы и роли', 'layers'], ['origin', 'Источник экспорта', 'server']]],
   ['Интеграция ботов', [['carl-bot', 'Carl-bot', 'link']]],
   ['Улучшения', [['discovery', 'Путешествия', 'server']]],
   ['Файл', [['version', 'Версия формата', 'code']]],
@@ -83,6 +84,7 @@ export const labels = {
   premium_progress_bar_enabled: 'Показывать прогресс бустов', preferred_locale: 'Язык',
   discoverable: 'Показывать сервер в «Путешествиях»', features: 'Функции сервера', afk_channel_id: 'AFK-канал', system_channel_id: 'Системный канал',
   rules_channel_id: 'Канал правил', public_updates_channel_id: 'Канал обновлений', safety_alerts_channel_id: 'Канал предупреждений',
+  role: 'Роль', 'log-channel': 'Канал журнала', moderation: 'Модерация', autoroles: 'Автороли', welcome: 'Автоприветствие', message: 'Текст приветствия',
   enabled: 'Включено', channel: 'Канал', channels: 'Каналы', roles: 'Роли', emoji: 'Эмодзи',
   mode: 'Режим', 'default-channels': 'Каналы по умолчанию', prompts: 'Вопросы', title: 'Заголовок',
   'single-select': 'Один вариант ответа', required: 'Обязательный ответ', 'in-onboarding': 'Показывать при входе',

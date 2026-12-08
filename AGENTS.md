@@ -33,11 +33,15 @@ Follow `.codex/skills/testing-skill/SKILL.md`
 ## Centralized Systems
 | Name | Purpose | Canonical path |
 |------|---------|----------------|
-| Конфигурация | Схема YAML и проверка ссылок | `src/config.ts` |
+| Конфигурация | Общая схема и проверка ссылок | `src/config.ts` |
+| Форматы и архивы | Импорт и экспорт YAML, JSON, TOML и ZIP | `src/config-formats.ts`, `src/config-archive.ts` |
+| Миграция ресурсов | Проверка и перенос привязок каналов и ролей по Discord ID | `src/guild-migrations.ts`, `src/state.ts` |
+| Carl-bot | Проверка установленного приложения и подготовка параметров для официальной панели | `src/carl-bot.ts` |
+| Локальная CLI | Проверка и преобразование конфигураций через Commander | `src/cli.ts` |
 | Сборка сервера | Применение, отчёт по этапам, восстановление и очистка конфигурации сервера | `src/builder.ts`, `src/apply-progress.ts`, `src/guild-reset.ts` |
 | Экспорт | Перенос структуры и настроек сервера в YAML | `src/export.ts` |
 | Состояние | Привязка ключей и статического контента к объектам Discord | `src/state.ts` |
-| Discord | Подключение бота, регистрация и обработка slash-команд | `src/index.ts`, `src/env.ts`, `src/bot/`, `src/commands/` |
+| Discord | Sapphire, композиция через TSyringe и slash-команды | `src/index.ts`, `src/env.ts`, `src/bot/`, `src/commands/` |
 | Редактор и справочник | HTTP, локальная проверка YAML, OpenAPI для Scalar и загрузка ресурсов интерфейса | `src/editor.ts`, `src/editor-assets.ts` |
 | Роли и разрешения | Наследование для бота и редактора, преобразование разрешений в маски Discord | `src/role-resolver.ts`, `src/roles.ts` |
 | Типы каналов | Типы и доступные настройки для YAML, Discord и формы | `src/channels.ts` |

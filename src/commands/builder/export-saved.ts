@@ -1,13 +1,15 @@
 import { AttachmentBuilder } from 'discord.js';
 import { allowedMentions } from '../../bot/report-error.js';
 import type { Subcommand } from '../types.js';
+import { readExportFormat, withExportFormat } from './export-options.js';
 
 export const exportSavedCommand: Subcommand = {
   name: 'export-saved',
-  build: (sub) => sub.setName('export-saved').setDescription('Скачать последний применённый YAML из хранилища Builder'),
+  build: (sub) => withExportFormat(sub.setName('export-saved').setDescription('Скачать последнюю сохранённую конфигурацию Builder')),
   async execute({ interaction, builder }) {
-    const buffer = await builder.exportSaved(interaction.guildId);
-    const file = new AttachmentBuilder(buffer, { name: `builder-${interaction.guildId}-saved.yml` });
+    const options = readExportFormat(interaction);
+    const buffer = await builder.exportSaved(interaction.guildId, options);
+    const file = new AttachmentBuilder(buffer, { name: `builder-${interaction.guildId}-saved.${options.extension}` });
     await interaction.editReply({ files: [file], allowedMentions });
   },
 };

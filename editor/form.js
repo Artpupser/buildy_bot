@@ -382,7 +382,7 @@ export function createForm({ navigation, sectionSelect, content, onChange, onErr
     const bool = schema.type === 'boolean';
     const media = schema.pattern?.startsWith('^data:');
     const field = path.at(-1);
-    const multiline = ['topic', 'text', 'description'].includes(field);
+    const multiline = ['topic', 'text', 'description', 'message'].includes(field);
     const color = path.at(-1) === 'color';
     const dateTime = schema.format === 'date-time';
     const input = element(choices ? 'select' : multiline ? 'textarea' : 'input', 'form-input');
@@ -729,9 +729,44 @@ export function createForm({ navigation, sectionSelect, content, onChange, onErr
 
   function renderServerFeatures(body, properties) {
     const links = element('div', 'field-actions');
+    if (active === 'migrations') {
+      const schema = properties.migrations.properties;
+      for (const [kind, title] of [['channels', 'Каналы и категории'], ['roles', 'Роли']]) {
+        body.append(element('h3', '', title));
+        const entries = Object.entries(root[kind] ?? {});
+        if (!entries.length) {
+          body.append(button(kind === 'roles' ? 'Перейти к ролям' : 'Перейти к каналам', () => navigate(kind), 'link', 'quiet'));
+          continue;
+        }
+        const previous = Object.entries(root.origin?.[kind] ?? {}).map(([key, id]) => ({
+          value: id, label: `${key} · ${id}`,
+        }));
+        const fields = element('div', 'form-fields');
+        for (const [key, spec] of entries) {
+          const label = spec?.name && spec.name !== key ? `${spec.name} (${key})` : key;
+          const row = field(schema[kind].additionalProperties, ['migrations', kind, key], root.migrations?.[kind]?.[key], label);
+          const assigned = root.migrations?.[kind]?.[key];
+          if (previous.length) {
+            row.querySelector('.field-control').append(singleChoice(`ID из экспорта — ${label}`, previous, assigned, (id) => {
+              if (id) set(['migrations', kind, key], id, true);
+            }, { placeholder: 'Выбрать ID из экспорта' }));
+          }
+          fields.append(row);
+        }
+        body.append(fields);
+      }
+      return;
+    }
     if (active === 'carl-bot') {
-      body.append(element('p', 'field-hint', 'Добавьте Carl-bot на сервер и настройте его роли, команды и уведомления в панели Carl-bot.'));
-      links.append(featureLink('Открыть панель Carl-bot', 'https://carl.gg/'), featureLink('Документация Carl-bot', 'https://docs.carl.gg/'));
+      const fields = element('div', 'form-fields');
+      for (const [key, schema] of Object.entries(properties['carl-bot'].properties)) {
+        fields.append(field(schema, ['carl-bot', key], root['carl-bot']?.[key], labels[key]));
+      }
+      body.append(fields);
+      links.append(featureLink('Открыть панель Carl-bot', 'https://carl.gg/'),
+        featureLink('Модерация', 'https://docs.carl.gg/#/moderation'),
+        featureLink('Автороли', 'https://docs.carl.gg/#/roles'),
+        featureLink('Автоприветствие', 'https://docs.carl.gg/#/greetings'));
       body.append(links);
       return;
     }

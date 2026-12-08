@@ -1,4 +1,6 @@
-import { fileLimit } from './config.js';
+import { unpackConfig } from './config-archive.js';
+import { configExtension } from './config-formats.js';
+import { fileLimit, markdownFileName } from './config.js';
 import { discordEmojiPattern } from './inline-emoji.js';
 
 interface ConfigAttachment {
@@ -8,28 +10,25 @@ interface ConfigAttachment {
 }
 
 export interface ConfigAttachments {
-  readonly yaml: ConfigAttachment;
+  readonly config: ConfigAttachment;
   readonly markdown: readonly ConfigAttachment[];
 }
 
-export async function downloadConfigAttachments({ yaml, markdown }: ConfigAttachments) {
-  if (!/\.ya?ml$/i.test(yaml.name)) throw new Error('Укажите файл .yml или .yaml.');
+export async function downloadConfigAttachments({ config, markdown }: ConfigAttachments) {
+  const format = configExtension(config.name);
   if (new Set(markdown.map((file) => file.name)).size !== markdown.length) {
     throw new Error('Имена прикреплённых Markdown-файлов должны различаться.');
   }
-  if (markdown.some((file) => !/\.md$/i.test(file.name))) throw new Error('Markdown-вложения должны иметь расширение .md.');
-  if (markdown.reduce((size, file) => size + file.size, yaml.size) > fileLimit) {
-    throw new Error('Суммарный размер YAML и Markdown не должен превышать 8 МБ.');
+  if (markdown.some((file) => !markdownFileName.test(file.name))) throw new Error('Markdown-вложения должны иметь расширение .md.');
+  if (markdown.reduce((size, file) => size + file.size, config.size) > fileLimit) {
+    throw new Error('Суммарный размер конфигурации и Markdown не должен превышать 8 МБ.');
   }
-  const [yamlBytes, markdownFiles] = await Promise.all([
-    discordDownload(yaml.url, yaml.size),
+  const [configBytes, markdownFiles] = await Promise.all([
+    discordDownload(config.url, config.size),
     Promise.all(markdown.map(async (file) => [file.name, await discordDownload(file.url, file.size)] as const)),
   ]);
   const decoder = new TextDecoder('utf-8', { fatal: true });
-  return {
-    source: decoder.decode(yamlBytes),
-    markdown: new Map(markdownFiles.map(([name, bytes]) => [name, decoder.decode(bytes)])),
-  };
+  return unpackConfig(configBytes, format, new Map(markdownFiles.map(([name, bytes]) => [name, decoder.decode(bytes)])));
 }
 
 export async function discordDownload(value: string, limit = fileLimit): Promise<Buffer> {

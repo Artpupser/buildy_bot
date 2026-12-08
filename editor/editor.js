@@ -22,6 +22,7 @@ const sizeMeter = document.querySelector('#config-size-meter');
 const sizeLabel = document.querySelector('#config-size-label');
 const promptButton = document.querySelector('#ai-prompt');
 const promptDialog = document.querySelector('#prompt-dialog');
+const promptFormat = document.querySelector('#prompt-format');
 const promptTask = document.querySelector('#prompt-task');
 const promptOutput = document.querySelector('#prompt-output');
 const promptStatus = document.querySelector('#prompt-status');
@@ -247,51 +248,81 @@ resetDialog.addEventListener('close', async () => {
   }
 });
 
+const exportDialog = document.querySelector('#export-dialog');
+const exportForm = document.querySelector('#export-form');
+const exportFormat = exportForm.elements.namedItem('format');
+const compact = exportForm.elements.namedItem('compact');
+const zip = exportForm.elements.namedItem('zip');
+
+async function convertConfig(input, body, options = {}) {
+  const query = new URLSearchParams({ input, ...options });
+  const response = await fetch('/api/config/convert?' + query, {
+    method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body,
+  });
+  if (!response.ok) throw new Error((await response.json()).message);
+  return response;
+}
+
 document.querySelector('#open').addEventListener('click', () => fileInput.click());
 fileInput.addEventListener('change', async () => {
   const [file] = fileInput.files;
   fileInput.value = '';
   if (!file) return;
-  if (!/\.ya?ml$/i.test(file.name)) {
-    showStatus('Выберите файл .yml или .yaml.', 'error');
-    return;
-  }
   if (file.size > byteLimit) {
     showStatus(`Файл превышает ${formatSize(byteLimit)}.`, 'error');
     return;
   }
   const revision = ++fileRevision;
   try {
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+    const text = /\.ya?ml$/i.test(file.name)
+      ? new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer())
+      : await (await convertConfig(file.name, file)).text();
     if (revision !== fileRevision) return;
     source.value = text;
     source.setSelectionRange(0, 0);
     fileName.textContent = file.name;
     changed('Файл открыт');
     if (mode === 'visual') loadForm();
-  } catch {
-    if (revision === fileRevision) showStatus('Не удалось прочитать файл как UTF-8.', 'error');
+  } catch (error) {
+    if (revision === fileRevision) showStatus(error.message, 'error');
   }
 });
 
+exportFormat.addEventListener('change', () => { compact.disabled = exportFormat.value === 'toml'; });
+document.querySelector('#export-cancel').addEventListener('click', () => exportDialog.close());
 document.querySelector('#download').addEventListener('click', () => {
   syncForm();
-  const content = new Blob([source.value], { type: 'application/yaml' });
-  if (content.size > byteLimit) {
-    showStatus(`Файл превышает ${formatSize(byteLimit)}.`, 'error');
-    return;
+  exportDialog.showModal();
+});
+exportForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = event.submitter;
+  button.disabled = true;
+  const format = exportFormat.value || 'yml';
+  const archive = zip.checked;
+  const filename = fileName.textContent.replace(/\.(?:ya?ml|json|toml|zip)$/i, '') + '.' + (archive ? 'zip' : format);
+  try {
+    const response = await convertConfig('builder.yml', source.value, {
+      format, compact: String(!compact.disabled && compact.checked), zip: String(archive),
+    });
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1_000);
+    exportDialog.close();
+    showStatus('Файл скачан', 'success');
+  } catch (error) {
+    exportDialog.close();
+    showStatus(error.message, 'error');
+  } finally {
+    button.disabled = false;
   }
-  const link = document.createElement('a');
-  const url = URL.createObjectURL(content);
-  link.href = url;
-  link.download = fileName.textContent;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1_000);
-  showStatus('Файл скачан', 'success');
 });
 
 function refreshPrompt() {
-  promptOutput.value = buildConfigPrompt(promptTask.value, source.value, models);
+  promptOutput.value = buildConfigPrompt(promptTask.value, source.value, models, promptFormat.value || 'yml');
   promptStatus.textContent = '';
 }
 
@@ -302,6 +333,7 @@ promptButton.addEventListener('click', () => {
   promptTask.focus();
 });
 promptTask.addEventListener('input', refreshPrompt);
+promptFormat.addEventListener('change', refreshPrompt);
 document.querySelector('#copy-prompt').addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(promptOutput.value);
@@ -385,6 +417,9 @@ fetch('/openapi.json').then((response) => {
   }
   sectionSelect.disabled = false;
   visualMode.disabled = false;
+  for (const select of [exportFormat, promptFormat]) {
+    select.replaceChildren(...document['x-editor-formats'].map((format) => new Option(format.toUpperCase(), format)));
+  }
   promptButton.disabled = false;
   if (saveRevision === 0 && (restored ? restored.mode === 'visual' : source.value === 'version: 1\n')) loadForm();
 }).catch(() => showStatus('Не удалось загрузить схему разделов.', 'error'));

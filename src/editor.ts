@@ -2,7 +2,9 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { z } from 'zod';
 import { resolveTenor, searchTenor } from './tenor.js';
-import { configSchema, fileLimit, materializeConfig, parseConfig } from './config.js';
+import { configSchema, fileLimit } from './config.js';
+import { packConfig, unpackConfig } from './config-archive.js';
+import { configExtension, configFormats, configMime } from './config-formats.js';
 import { editorAssets, mime } from './editor-assets.js';
 import { readEditorEnvironment } from './env.js';
 import { mediaInputLimit, mediaProfiles, optimizeMedia } from './media-optimize.js';
@@ -47,18 +49,21 @@ function openApiDocument() {
   return {
     openapi: '3.1.0',
     'x-editor-file-limit': fileLimit,
+    'x-editor-formats': configFormats,
     info: { title: 'Конфигурация Discord Builder', version: '1' },
     paths: {
       '/api/validate': {
         post: {
           operationId: 'validateConfig',
-          summary: 'Проверить YAML',
+          summary: 'Проверить конфигурацию',
           description: 'Проверяет формат и ссылки между объектами конфигурации. Discord и содержимое Markdown-вложений проверяются при применении ботом.',
           requestBody: {
             required: true,
             content: {
               'application/yaml': { schema: { $ref: '#/components/schemas/Config' } },
               'application/json': { schema: { $ref: '#/components/schemas/Config' } },
+              'application/toml': { schema: { type: 'string' } },
+              'application/zip': { schema: { type: 'string', format: 'binary' } },
             },
           },
           responses: Object.fromEntries([
@@ -95,9 +100,11 @@ async function readBody(request: IncomingMessage, limit: number) {
 
 async function validate(request: IncomingMessage, response: ServerResponse) {
   const contentType = request.headers['content-type']?.split(';')[0]?.trim().toLowerCase();
-  if (!contentType || !['application/yaml', 'text/yaml', 'application/json'].includes(contentType)) {
+  const format = contentType === 'text/yaml' ? 'yml'
+    : ([...configFormats, 'zip'] as const).find((key) => configMime[key] === contentType);
+  if (!format) {
     request.resume();
-    json(response, 415, false, 'Передайте YAML или JSON.');
+    json(response, 415, false, 'Передайте YAML, JSON, TOML или ZIP.');
     return;
   }
   const body = await readBody(request, fileLimit);
@@ -107,12 +114,33 @@ async function validate(request: IncomingMessage, response: ServerResponse) {
     return;
   }
   try {
-    const source = new TextDecoder('utf-8', { fatal: true }).decode(body);
-    materializeConfig(parseConfig(source));
+    await unpackConfig(body, format);
     json(response, 200, true);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Ошибка проверки YAML.';
     json(response, 422, false, message.slice(0, 3_000));
+  }
+}
+
+async function convertConfig(request: IncomingMessage, response: ServerResponse) {
+  const query = new URL(request.url ?? '/', 'http://editor.local').searchParams;
+  const format = configFormats.find((value) => value === query.get('format')) ?? 'yml';
+  const zip = query.get('zip') === 'true';
+  try {
+    const input = configExtension(query.get('input') ?? 'builder.yml');
+    const body = await readBody(request, fileLimit);
+    if (!body) {
+      request.resume();
+      json(response, 413, false, 'Файл превышает 8 МиБ.');
+      return;
+    }
+    const config = await unpackConfig(body, input, zip ? new Map() : undefined);
+    const bytes = packConfig(config, { format, zip, compact: query.get('compact') === 'true' });
+    response.writeHead(200, { 'Content-Type': configMime[zip ? 'zip' : format], 'Cache-Control': 'no-store' });
+    response.end(bytes);
+  } catch (error) {
+    request.resume();
+    if (!request.aborted) json(response, 422, false, (error instanceof Error ? error.message : 'Не удалось обработать файл.').slice(0, 3_000));
   }
 }
 
@@ -161,6 +189,10 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     await validate(request, response);
     return;
   }
+  if (path === '/api/config/convert' && request.method === 'POST') {
+    await convertConfig(request, response);
+    return;
+  }
   if (path === '/api/media/optimize' && request.method === 'POST') {
     await convertMedia(request, response);
     return;
@@ -191,7 +223,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     response.end(request.method === 'HEAD' ? undefined : asset.body);
     return;
   }
-  if (asset || path === '/api/validate' || path === '/api/media/optimize') {
+  if (asset || path === '/api/validate' || path === '/api/media/optimize' || path === '/api/config/convert') {
     response.setHeader('Allow', asset ? 'GET, HEAD' : 'POST');
     json(response, 405, false, 'Метод не поддерживается.');
     return;

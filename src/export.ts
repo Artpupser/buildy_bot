@@ -213,6 +213,11 @@ export async function exportLive(guild: Guild, ledger: Ledger, media: boolean): 
     roles, channels, webhooks, 'system-channels': library ? { 'static-media': library } : undefined, 'static-media': staticMedia, automod, emojis: emojiConfig, stickers: stickerConfig, soundboard: soundConfig,
     widget: { enabled: widget.enabled, channel: widget.channel_id ? channelKeys.get(widget.channel_id) ?? null : null },
   };
+  config.origin = {
+    guild: guild.id,
+    channels: Object.fromEntries([...channelKeys].map(([id, key]) => [key, id])),
+    roles: Object.fromEntries([...roleKeys].filter(([, key]) => key !== '@everyone').map(([id, key]) => [key, id])),
+  };
   const incident = live.incidents_data;
   if (incident) {
     const now = Date.now();

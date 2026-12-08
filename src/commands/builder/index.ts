@@ -9,14 +9,17 @@ import { restoreCommand } from './restore.js';
 import { validateCommand } from './validate.js';
 
 const subcommands = [applyCommand, validateCommand, restoreCommand, exportCommand, exportSavedCommand, resetCommand];
-const definition = new SlashCommandBuilder()
-  .setName('builder').setDescription('Управление конфигурацией сервера')
-  .setContexts(InteractionContextType.Guild)
-  .setDefaultMemberPermissions(PermissionFlagsBits.Administrator);
-for (const command of subcommands) definition.addSubcommand(command.build);
+export function configureBuilderDefinition(definition: SlashCommandBuilder, guildScoped = false) {
+  definition
+    .setName('builder').setDescription('Управление конфигурацией сервера')
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator);
+  if (!guildScoped) definition.setContexts(InteractionContextType.Guild);
+  for (const command of subcommands) definition.addSubcommand(command.build);
+  return definition;
+}
 
 export const builderCommand: CommandGroup = {
-  definition,
+  definition: configureBuilderDefinition(new SlashCommandBuilder()),
   async execute(interaction, builder) {
     if (!interaction.inCachedGuild() || !interaction.memberPermissions.has(PermissionFlagsBits.Administrator)) {
       await interaction.reply({ content: 'Команда доступна администратору сервера.', flags: MessageFlags.Ephemeral, allowedMentions });

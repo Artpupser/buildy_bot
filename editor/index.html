@@ -17,12 +17,12 @@
       <span>Discord Builder</span>
     </a>
     <div class="actions file-actions" role="group" aria-label="Действия с конфигурацией">
-      <input type="file" id="file-input" accept=".yml,.yaml,application/yaml,text/yaml" hidden>
+      <input type="file" id="file-input" accept=".yml,.yaml,.json,.toml,.zip" hidden>
       <button id="new" type="button" data-icon="plus">Новый</button>
       <button id="reset" type="button" data-icon="trash">Сбросить</button>
-      <button id="open" type="button" data-icon="folder">Открыть YAML</button>
+      <button id="open" type="button" data-icon="folder">Открыть файл</button>
       <button id="ai-prompt" type="button" data-icon="code" disabled>Промпт для AI</button>
-      <button id="download" type="button" class="primary" data-icon="download">Скачать YAML</button>
+      <button id="download" type="button" class="primary" data-icon="download">Экспорт</button>
     </div>
   </header>
   <main>
@@ -76,6 +76,18 @@
       </details>
     </div>
   </main>
+  <dialog id="export-dialog" class="reset-dialog" aria-labelledby="export-title">
+    <h2 id="export-title">Экспорт конфигурации</h2>
+    <form method="dialog" id="export-form">
+      <label class="form-field"><span>Формат файла</span><select name="format" class="form-input"></select></label>
+      <label class="form-field"><span>Компактный формат</span><input type="checkbox" name="compact"></label>
+      <label class="form-field"><span>Упаковать в ZIP</span><input type="checkbox" name="zip"></label>
+      <div class="field-actions">
+        <button type="submit" class="primary">Скачать</button>
+        <button type="button" id="export-cancel">Отмена</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="reset-dialog" class="reset-dialog" aria-labelledby="reset-title">
     <h2 id="reset-title">Сбросить настройки редактора?</h2>
     <p>Текущая конфигурация и локальный черновик будут удалены.</p>
@@ -122,6 +134,7 @@
       <form method="dialog"><button type="submit">Закрыть</button></form>
     </div>
     <label for="prompt-task">Что заполнить в конфиге?</label>
+    <label class="form-field"><span>Формат файла для AI</span><select id="prompt-format" class="form-input"></select></label>
     <textarea id="prompt-task" rows="3" maxlength="4000" placeholder="Например, добавь раздел приветствия и настрой роли"></textarea>
     <label for="prompt-output">Готовый промпт с текущим YAML и схемой</label>
     <textarea id="prompt-output" rows="10" readonly spellcheck="false"></textarea>

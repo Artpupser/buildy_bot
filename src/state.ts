@@ -96,6 +96,32 @@ export class Ledger {
     return eligible[0];
   }
 
+  async migrate(plan: readonly { kind: 'channels' | 'roles'; key: string; id: string }[], desired?: Config) {
+    if (!plan.length && !desired) return;
+    const bindings = { ...this.data.bindings, channels: { ...this.data.bindings.channels }, roles: { ...this.data.bindings.roles } };
+    const posts = { ...this.data.posts };
+    for (const { kind, key, id } of plan) {
+      const previous = this.key(kind, id);
+      if (previous && previous !== key) {
+        delete bindings[kind][previous];
+        if (kind === 'channels') {
+          for (const [postKey, post] of Object.entries(posts)) {
+            if (!postKey.startsWith(previous + '/')) continue;
+            const target = key + postKey.slice(previous.length);
+            if (Object.hasOwn(posts, target)) throw new Error(`Конфликт сохранённых постов «${target}» при миграции.`);
+            posts[target] = post;
+            delete posts[postKey];
+          }
+        }
+      }
+      bindings[kind][key] = id;
+    }
+    this.data.bindings = bindings;
+    this.data.posts = posts;
+    if (desired) this.data.desired = desired;
+    await this.save();
+  }
+
   async bind(kind: BindingKind, key: string, id: string, previousChannel?: string) {
     if (this.id(kind, key) === id && !previousChannel) return;
     (this.data.bindings[kind] ??= {})[key] = id;

@@ -1,4 +1,4 @@
-import { ApplyProgress, inspectionStage } from '../../apply-progress.js';
+import { ApplyProgress, migrationStage } from '../../apply-progress.js';
 import type { ApplyStage } from '../../apply-progress.js';
 import { allowedMentions, reportError } from '../../bot/report-error.js';
 import type { CommandContext } from '../types.js';
@@ -35,7 +35,7 @@ export async function replyWithApplyReport(
     if (removed) details = `\nПересоздано каналов: ${removed}.`;
   } catch (error) {
     heading = 'Применение остановлено.';
-    const resume = progress.stages.some(({ label }) => label === inspectionStage)
+    const resume = progress.stages.some(({ label, status }) => label === migrationStage && status === 'done')
       ? '\nПосле устранения причины повторите /builder restore.' : '';
     details = '\n\n' + reportError(error).slice(0, 800) + resume;
   }

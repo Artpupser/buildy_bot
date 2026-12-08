@@ -4,9 +4,10 @@ export type ApplyStage = {
   detail?: string;
 };
 
-export const inputStage = 'Загрузка и проверка YAML';
+export const inputStage = 'Загрузка и проверка конфигурации';
+export const migrationStage = 'Миграция каналов и ролей';
 export const inspectionStage = 'Чтение настроек Discord';
-export const restoreStage = 'Проверка сохранённого YAML';
+export const restoreStage = 'Проверка сохранённой конфигурации';
 
 export class ApplyProgress {
   readonly #stages = new Map<string, ApplyStage>();

@@ -1,5 +1,4 @@
 import { Locale } from 'discord.js';
-import { parseDocument, stringify } from 'yaml';
 import { z } from 'zod';
 import {
   channelKinds, channelTopicLimits, childChannelTypes, maxChannelTopicLength, slowmodeChannelTypes, staticChannelTypes, supportsChannelType,
@@ -55,11 +54,12 @@ const staticMedia = z.strictObject({
     z.strictObject({ tenor: tenorGif.describe('Прямая ссылка на GIF, которую бот загружает в системный канал.') }),
   ]).describe('Источник файла для публикации в медиатеке.'),
 });
+export const markdownFileName = /^[^/\\\p{Cc}]{1,124}\.md$/iu;
 const staticPost = z.strictObject({
   webhook: key.describe('Ключ входящего вебхука из webhooks. Он должен указывать на этот же канал.').meta({ 'x-editor-ref': 'webhooks' }),
   content: z.union([
     z.strictObject({ text: z.string().max(200_000).describe('Текст публикации. Поддерживается Markdown Discord, Unicode, разметка пользовательских эмодзи Discord и {{emoji:ключ}} для ссылки на эмодзи из emojis. До 200 000 символов.').meta({ 'x-editor-inline-emoji': true }) }),
-    z.strictObject({ markdown: z.string().regex(/^[^/\\\u0000-\u001f]{1,124}\.md$/i).describe('Точное имя вложенного файла .md. Прикрепите его при вызове /builder apply.') }),
+    z.strictObject({ markdown: z.string().regex(markdownFileName).describe('Точное имя вложенного файла .md. Прикрепите его при вызове /builder apply.') }),
   ]).describe('Источник публикации. Укажите текст или Markdown-файл. Пустой текст допустим для публикации с медиа.'),
   media: z.array(key).max(10).optional().describe('Ключи вложений из static-media. Изображения показываются в посте, ссылки на звуки ведут в системный канал.'),
   gifs: z.array(tenorGif).max(10).optional().describe('Прямые GIF-ссылки Tenor для показа без загрузки в медиатеку. Суммарно в посте поддерживается до 10 медиа.'),
@@ -190,6 +190,28 @@ const sound = z.strictObject({
   emoji: z.string().max(100).nullable().optional().describe('Эмодзи звука. Укажите Unicode или ссылку @emoji:ключ. null убирает эмодзи.').meta({ 'x-editor-ref': 'emojis' }),
   file: z.string().regex(/^data:audio\/(?:mpeg|ogg);base64,[A-Za-z0-9+/]+={0,2}$/).optional().describe('MP3 или Ogg в data URI Base64 для создания звука. Лимиты Discord — 512 КиБ и 5,2 секунды. У существующего звука файл не меняется.'),
 });
+const migrationId = z.string().regex(/^\d{17,20}$/).describe('Discord ID существующего объекта на целевом сервере. Скопируйте его с включённым режимом разработчика Discord.');
+const migrations = z.strictObject({
+  channels: z.record(key, migrationId).optional().describe('Ключ нового конфига → Discord ID существующего канала или категории того же типа. Миграция сохраняет сообщения, ссылки и ветки.'),
+  roles: z.record(key, migrationId).optional().describe('Ключ нового конфига → Discord ID существующей управляемой Builder роли. Миграция сохраняет участников роли.'),
+});
+const origin = z.strictObject({
+  guild: migrationId,
+  channels: z.record(key, migrationId).optional().describe('Discord ID каналов из экспорта сервера.'),
+  roles: z.record(key, migrationId).optional().describe('Discord ID ролей из экспорта сервера.'),
+});
+const carlBot = z.strictObject({
+  moderation: z.strictObject({
+    role: roleRefSchema.optional().describe('Роль модераторов для настройки в Carl-bot.'),
+    'log-channel': channelRef.meta({ 'x-editor-channel-types': systemChannelTypes }).optional().describe('Текстовый канал журнала модерации Carl-bot.'),
+  }).optional().describe('Параметры модерации для ручного переноса в Carl-bot.'),
+  autoroles: z.array(roleRefSchema).optional().describe('Роли для ручной настройки автовыдачи в панели установленного Carl-bot. Builder разрешает ключи в реальные Discord ID.'),
+  welcome: z.strictObject({
+    channel: channelRef.meta({ 'x-editor-channel-types': systemChannelTypes }).describe('Канал приветствий для настройки в панели установленного Carl-bot.'),
+    message: z.string().trim().min(1).max(2000).describe('Текст приветствия для переноса в панель Carl-bot.'),
+  }).optional().describe('Настройки приветствия для ручного переноса в Carl-bot.'),
+}).describe('Проверка наличия Carl-bot и подготовка настроек для его официальной панели. При отсутствии бота этап пропускается.');
+
 export const configSchema = z.strictObject({
   version: z.literal(1).describe('Версия формата конфигурации. Поддерживается 1.'),
   guild: guild.optional().describe('Профиль, системные каналы, уведомления, безопасность и функции сервера. Указанные поля применяются к серверу.'),
@@ -197,6 +219,9 @@ export const configSchema = z.strictObject({
   everyone: role.omit({ name: true, position: true, color: true, icon: true, hoist: true, mentionable: true }).optional().describe('Настройка разрешений встроенной роли @everyone через перечисление прав или виртуальную роль.'),
   roles: z.record(key, role).optional().describe('Настраиваемые роли по стабильным ключам. Эти ключи используются в ссылках внутри YAML.'),
   channels: z.record(key, channel).optional().describe('Каналы и категории по стабильным ключам. Сохраняйте ключ при переименовании ранее настроенного канала.'),
+  origin: origin.optional().describe('Идентификаторы исходного сервера из живого экспорта. Builder использует их только при применении к тому же серверу.'),
+  migrations: migrations.optional().describe('Привязки существующих объектов к ключам нового конфига перед применением. Discord ID относятся к целевому серверу.'),
+  'carl-bot': carlBot.optional(),
   'system-channels': z.strictObject({
     'static-media': channelRef.optional().describe('Ключ текстового канала для загрузки файлов статического контента.'),
   }).optional().describe('Назначение каналам внутренних функций бота.'),
@@ -234,23 +259,14 @@ export function removeLegacyAutoRole(value: unknown): void {
   if (typeof value === 'object' && value !== null) Reflect.deleteProperty(value, 'auto-role');
 }
 
-export function parseConfig(source: string): Config {
-  const document = parseDocument(source, { version: '1.2', schema: 'core' });
-  if (document.errors.length) throw new Error(document.errors[0]?.message);
-  const value: unknown = document.toJS({ maxAliasCount: 0 });
+export function validateConfigValue(value: unknown): Config {
   removeLegacyAutoRole(value);
   const result = configSchema.safeParse(value);
   if (!result.success) {
     throw new Error(result.error.issues.slice(0, 8).map((issue) =>
-      `${issue.path.join('.') || 'YAML'} — ${issue.message}`).join('\n'));
+      `${issue.path.join('.') || 'Конфигурация'} — ${issue.message}`).join('\n'));
   }
   return result.data;
-}
-
-export function serializeConfig(config: Config): Buffer {
-  const data = Buffer.from(stringify(config, { lineWidth: 0 }));
-  if (data.length > fileLimit) throw new Error('Экспорт превышает 8 МБ. Используйте экспорт сохранённой конфигурации или исключите медиа.');
-  return data;
 }
 
 export function materializeConfig(config: Config, markdown?: ReadonlyMap<string, string>): Config {
@@ -357,6 +373,19 @@ export function materializeConfig(config: Config, markdown?: ReadonlyMap<string,
   }
   for (const entry of Object.values(config.emojis ?? {})) for (const ref of entry.roles ?? []) roleRef(ref);
   for (const entry of Object.values(config.soundboard ?? {})) emojiRef(entry.emoji);
-  serializeConfig(config);
+  for (const kind of ['channels', 'roles'] as const) {
+    const ids = new Set<string>();
+    for (const [key, id] of Object.entries(config.migrations?.[kind] ?? {})) {
+      if (!Object.hasOwn(config[kind] ?? {}, key)) throw new Error(`Миграция ссылается на отсутствующий ключ «${key}» (${kind}).`);
+      if (ids.has(id)) throw new Error(`Discord ID «${id}» указан дважды в миграции ${kind}.`);
+      ids.add(id);
+    }
+  }
+  const carl = config['carl-bot'];
+  if (carl?.moderation?.role) roleRef(carl.moderation.role);
+  if (carl?.moderation?.['log-channel']) declaredChannel(carl.moderation['log-channel'], systemChannelTypes);
+  for (const role of carl?.autoroles ?? []) roleRef(role);
+  if (config['carl-bot']?.welcome) declaredChannel(config['carl-bot'].welcome.channel, systemChannelTypes);
+  if (Buffer.byteLength(JSON.stringify(config)) > fileLimit) throw new Error('Проверенная конфигурация превышает 8 МиБ.');
   return config;
 }
