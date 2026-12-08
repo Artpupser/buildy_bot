@@ -10,26 +10,42 @@ import { auditReason, channelId, lookupId } from './structure.js';
 
 const communityPermissionHint = 'Проверьте право бота «Управлять сервером» и доступ к указанным каналам.';
 
+function checkGuildImages(desired: NonNullable<Config['guild']>, features: readonly string[]) {
+  const requirements = [
+    [desired.icon?.startsWith('data:image/gif;'), 'ANIMATED_ICON', 'Анимированный значок сервера'],
+    [desired.splash, 'INVITE_SPLASH', 'Фон приглашения'],
+    [desired.banner, desired.banner?.startsWith('data:image/gif;') ? 'ANIMATED_BANNER' : 'BANNER', 'Баннер сервера'],
+  ] as const;
+  for (const [value, feature, label] of requirements) {
+    if (value && !features.includes(feature)) throw new Error(`«${label}» недоступен на этом сервере. Discord не включил возможность ${feature}.`);
+  }
+}
+
 export function fetchGuild(guild: Guild): Promise<APIGuild> {
   return guild.client.rest.get(Routes.guild(guild.id)) as Promise<APIGuild>;
 }
 
 export async function applyGuildSettings(guild: Guild, config: Config, ledger: Ledger, current: APIGuild) {
   if (!config.guild) return;
-  const desired = { ...config.guild };
+  const { features: desiredFeatures, discoverable, ...desired } = config.guild;
+  checkGuildImages(desired, current.features);
   for (const field of guildChannelFields) {
     const ref = desired[field];
     if (typeof ref === 'string') desired[field] = channelId(config, ledger, ref);
   }
   const body: Record<string, unknown> = {};
   for (const [field, value] of Object.entries(desired)) {
-    if (field === 'features') {
-      const editable = new Set<string>(mutableFeatures);
-      const features = [...current.features.filter((feature) => !editable.has(feature)), ...(desired.features ?? [])];
-      if (!isDeepStrictEqual([...new Set(features)].sort(), [...current.features].sort())) body.features = [...new Set(features)];
-    } else if (value !== current[field as keyof APIGuild]) {
-      body[field] = value;
+    if (value !== current[field as keyof APIGuild]) body[field] = value;
+  }
+  if (desiredFeatures !== undefined || discoverable !== undefined) {
+    const features = new Set<string>(current.features);
+    if (desiredFeatures !== undefined) {
+      for (const feature of mutableFeatures) features.delete(feature);
+      for (const feature of desiredFeatures) features.add(feature);
     }
+    if (discoverable === true) features.add('DISCOVERABLE');
+    if (discoverable === false) features.delete('DISCOVERABLE');
+    if (!isDeepStrictEqual([...features].sort(), [...current.features].sort())) body.features = [...features];
   }
   if (Object.keys(body).length) {
     await withDiscordPermissions('настройка сервера', 'Проверьте право бота «Управлять сервером».',

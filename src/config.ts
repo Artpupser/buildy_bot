@@ -10,6 +10,7 @@ import { createRoleResolver } from './role-resolver.js';
 import { rewriteServerEmoji } from './inline-emoji.js';
 import { tenorGifUrl } from './media-sources.js';
 import { permissionsSchema } from './roles.js';
+import { imagePlacements } from './post-layout.js';
 
 export const fileLimit = 8 * 1024 * 1024;
 const key = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/).refine(
@@ -30,6 +31,7 @@ const role = z.strictObject({
   permissions: permissionsSchema.optional().describe('Права роли по именам Discord. −1 запрещает, 0 отменяет решение из шаблона, 1 разрешает. Discord хранит у серверной роли только маску разрешений.'),
   position: z.number().int().min(1).max(250).optional().describe('Порядок среди ролей с заданной позицией. Чем больше число, тем выше роль. При одинаковых значениях сохраняется текущий порядок Discord. Переставляемые роли должны находиться ниже верхней роли бота.'),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional().describe('Цвет роли в формате #RRGGBB. Заключите значение в кавычки YAML.'),
+  icon: image.nullable().optional().describe('Значок роли в data URI Base64. Требуется доступ к значкам ролей. null удаляет значок.'),
   hoist: z.boolean().optional().describe('Показывать участников с ролью отдельной группой в списке участников.'),
   mentionable: z.boolean().optional().describe('Разрешать обычным участникам упоминать эту роль.'),
 });
@@ -61,6 +63,9 @@ const staticPost = z.strictObject({
   ]).describe('Источник публикации. Укажите текст или Markdown-файл. Пустой текст допустим для публикации с медиа.'),
   media: z.array(key).max(10).optional().describe('Ключи вложений из static-media. Изображения показываются в посте, ссылки на звуки ведут в системный канал.'),
   gifs: z.array(tenorGif).max(10).optional().describe('Прямые GIF-ссылки Tenor для показа без загрузки в медиатеку. Суммарно в посте поддерживается до 10 медиа.'),
+  'image-placement': z.enum(imagePlacements).optional().describe('Расположение изображений в публикации. below показывает изображения под текстом. above отправляет изображения отдельным сообщением перед текстом. thumbnail показывает первое изображение рядом с текстом, остальные ниже. По умолчанию below.').meta({
+    'x-editor-labels': { below: 'Под текстом', above: 'Перед текстом', thumbnail: 'Миниатюра справа' },
+  }),
 });
 const channel = z.strictObject({
   name: name.describe('Имя канала или категории в Discord. При первой загрузке помогает найти существующий объект.'),
@@ -94,6 +99,7 @@ const guild = z.strictObject({
   system_channel_flags: z.number().int().min(0).max(63).optional().describe('Битовая маска подавления системных сообщений и кнопок. 1 — приветствия, 2 — бусты, 4 — подсказки, 8 — ответы на приветствия, 16 — покупки Server Shop, 32 — ответы на уведомления о покупках.').meta({ 'x-editor-flags': systemFlags }),
   premium_progress_bar_enabled: z.boolean().optional().describe('Показывать участникам индикатор прогресса бустов.'),
   preferred_locale: z.string().min(2).max(16).optional().describe('Язык сервера, например ru или en-US. Discord проверяет допустимые локали.').meta({ 'x-editor-locales': Object.values(Locale) }),
+  discoverable: z.boolean().optional().describe('Публиковать сервер в «Путешествиях». Discord проверяет требования к серверу и право «Администратор». Переопределяет только DISCOVERABLE из features.'),
   features: z.array(z.enum(['COMMUNITY', 'DISCOVERABLE', 'INVITES_DISABLED', 'RAID_ALERTS_DISABLED'])).optional().describe('Управляемые функции сервера. COMMUNITY включает сообщество, DISCOVERABLE публикует сервер в Discovery при соблюдении условий, INVITES_DISABLED приостанавливает приглашения, RAID_ALERTS_DISABLED выключает уведомления о рейдах. Указанный список заменяет набор этих флагов.'),
   afk_channel_id: channelRef.nullable().optional().describe('Ссылка на voice-канал для неактивных участников. null отключает AFK-канал.').meta({ 'x-editor-channel-types': afkChannelTypes }),
   system_channel_id: channelRef.nullable().optional().describe('Ссылка на text-канал для системных сообщений. null отключает канал.').meta({ 'x-editor-channel-types': systemChannelTypes }),
@@ -188,7 +194,7 @@ export const configSchema = z.strictObject({
   version: z.literal(1).describe('Версия формата конфигурации. Поддерживается 1.'),
   guild: guild.optional().describe('Профиль, системные каналы, уведомления, безопасность и функции сервера. Указанные поля применяются к серверу.'),
   'virtual-roles': z.record(key, role).optional().describe('Шаблоны с теми же настройками, что и у серверных ролей. Discord не создаёт их как отдельные роли.'),
-  everyone: role.omit({ name: true, position: true, color: true, hoist: true, mentionable: true }).optional().describe('Настройка разрешений встроенной роли @everyone через перечисление прав или виртуальную роль.'),
+  everyone: role.omit({ name: true, position: true, color: true, icon: true, hoist: true, mentionable: true }).optional().describe('Настройка разрешений встроенной роли @everyone через перечисление прав или виртуальную роль.'),
   roles: z.record(key, role).optional().describe('Настраиваемые роли по стабильным ключам. Эти ключи используются в ссылках внутри YAML.'),
   channels: z.record(key, channel).optional().describe('Каналы и категории по стабильным ключам. Сохраняйте ключ при переименовании ранее настроенного канала.'),
   'system-channels': z.strictObject({
@@ -197,6 +203,7 @@ export const configSchema = z.strictObject({
   'static-media': z.record(key, staticMedia).optional().describe('Переиспользуемые изображения, GIF и звуки для статических постов.'),
   webhooks: z.record(key, z.strictObject({
     name: z.string().trim().min(1).max(80).describe('Отображаемое имя создаваемого вебхука в Discord.'),
+    avatar: image.nullable().optional().describe('Аватар вебхука в data URI Base64. null удаляет аватар.'),
     channel: channelRef.describe('Канал назначения вебхука. Поддерживаются text, announcement, forum и media.').meta({ 'x-editor-channel-types': webhookChannelTypes }),
   })).optional().describe('Входящие вебхуки бота по стабильным ключам. Токены в конфиг не входят.'),
   'welcome-screen': welcome.optional().describe('Приветствие и список ссылок, показываемые при входе на сервер.'),

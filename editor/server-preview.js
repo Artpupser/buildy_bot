@@ -1,6 +1,6 @@
 import { element } from './form-controls.js';
 import { addIcon } from './icons.js';
-import { assetPreview, postMediaPreview, renderDiscordPreview } from './discord-preview.js';
+import { assetPreview, postMediaPreview, renderDiscordPreview, webhookAvatar } from './discord-preview.js';
 import { previewRows, previewTree } from './preview-tree.js';
 import { groupedRows } from './reorder.js';
 
@@ -81,10 +81,10 @@ export function renderServerPreview(config, roleResolver, state) {
     for (const post of posts) {
       const card = element('article', 'discord-message server-preview-post');
       const header = element('div', 'discord-message-header');
-      header.append(addIcon(element('span', 'discord-avatar'), 'server'),
+      header.append(webhookAvatar(config.webhooks?.[post.webhook]?.avatar, addIcon(element('span', 'discord-avatar'), 'server')),
         element('span', '', config.webhooks?.[post.webhook]?.name ?? 'Публикации'));
       const output = element('div', 'discord-output');
-      renderDiscordPreview(output, typeof post.content?.text === 'string' ? post.content.text : '', postMediaPreview(post, library), config.emojis);
+      renderDiscordPreview(output, typeof post.content?.text === 'string' ? post.content.text : '', postMediaPreview(post, library), config.emojis, post['image-placement']);
       if (post.content?.markdown) {
         if (!output.querySelector('.discord-media')) output.replaceChildren();
         output.prepend(element('p', 'field-hint', `Markdown-вложение: ${post.content.markdown}`));

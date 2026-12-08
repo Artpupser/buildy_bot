@@ -2,6 +2,7 @@ import { button, element } from './form-controls.js';
 import { object } from './form-schema.js';
 
 export const staticSections = { 'content-posts': 'posts', 'content-tenor': 'tenor', 'static-media': 'library', 'system-channels': 'system' };
+export const customSections = new Set(['server-preview', 'boost-1', 'boost-2', 'boost-3', 'carl-bot', 'discovery']);
 
 export const groups = [
   ['Сервер', [
@@ -25,6 +26,11 @@ export const groups = [
     ['virtual-roles', 'Виртуальные роли', 'layers'], ['system-channels', 'Виртуальные системные каналы', 'server'],
   ]],
   ['Предпросмотр', [['server-preview', 'Полный предпросмотр', 'grid']]],
+  ['Буст-функции', [
+    ['boost-1', 'Уровень 1', 'layers'], ['boost-2', 'Уровень 2', 'layers'], ['boost-3', 'Уровень 3', 'layers'],
+  ]],
+  ['Интеграция ботов', [['carl-bot', 'Carl-bot', 'link']]],
+  ['Улучшения', [['discovery', 'Путешествия', 'server']]],
   ['Файл', [['version', 'Версия формата', 'code']]],
 ];
 
@@ -41,7 +47,7 @@ export function renderSectionNavigation(navigation, sectionSelect, { properties,
     choices.label = heading;
     group.append(element('h3', '', heading));
     for (const [key, label, glyph] of entries) {
-      if (!Object.hasOwn(properties, key) && !Object.hasOwn(staticSections, key) && key !== 'server-preview') continue;
+      if (!Object.hasOwn(properties, key) && !Object.hasOwn(staticSections, key) && !customSections.has(key)) continue;
       const item = button(label, () => navigate(key), glyph, 'navigation-item');
       item.dataset.section = key;
       if (object(root[key]) && properties[key]?.additionalProperties) {
@@ -71,11 +77,11 @@ export const labels = {
   'user-limit': 'Лимит участников', 'on-change': 'При изменении', tag: 'Тег',
   overwrites: 'Права в канале', static: 'Статические посты', webhook: 'Вебхук',
   content: 'Содержимое', markdown: 'Имя файла Markdown', text: 'Текст',
-  icon: 'Значок', banner: 'Баннер', splash: 'Фон приглашения', discovery_splash: 'Фон Discovery',
+  icon: 'Значок', avatar: 'Аватар', banner: 'Баннер', splash: 'Фон приглашения', discovery_splash: 'Фон Discovery',
   verification_level: 'Уровень проверки', default_message_notifications: 'Уведомления по умолчанию',
   explicit_content_filter: 'Фильтр контента', afk_timeout: 'Тайм-аут AFK', system_channel_flags: 'Флаги системных сообщений',
   premium_progress_bar_enabled: 'Показывать прогресс бустов', preferred_locale: 'Язык',
-  features: 'Функции сервера', afk_channel_id: 'AFK-канал', system_channel_id: 'Системный канал',
+  discoverable: 'Показывать сервер в «Путешествиях»', features: 'Функции сервера', afk_channel_id: 'AFK-канал', system_channel_id: 'Системный канал',
   rules_channel_id: 'Канал правил', public_updates_channel_id: 'Канал обновлений', safety_alerts_channel_id: 'Канал предупреждений',
   enabled: 'Включено', channel: 'Канал', channels: 'Каналы', roles: 'Роли', emoji: 'Эмодзи',
   mode: 'Режим', 'default-channels': 'Каналы по умолчанию', prompts: 'Вопросы', title: 'Заголовок',

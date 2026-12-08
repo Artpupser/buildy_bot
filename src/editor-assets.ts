@@ -48,6 +48,7 @@ await Promise.all(modules.filter((entry) => entry.isFile() && entry.name.endsWit
 }));
 editorAssets.set('/assets/role-resolver.js', { type: mime.js, body: await readFile(new URL('./role-resolver.js', import.meta.url)) });
 editorAssets.set('/assets/inline-emoji.js', { type: mime.js, body: await readFile(new URL('./inline-emoji.js', import.meta.url)) });
+editorAssets.set('/assets/post-layout.js', { type: mime.js, body: await readFile(new URL('./post-layout.js', import.meta.url)) });
 editorAssets.set('/assets/markdown-it.js', { type: mime.js, body: await readFile(new URL(import.meta.resolve('markdown-it/browser'))) });
 const scalar = new URL('./browser/standalone.js', import.meta.resolve('@scalar/api-reference'));
 editorAssets.set('/scalar.js', { type: mime.js, body: await readFile(scalar) });

@@ -114,7 +114,7 @@ export class Builder {
 
   async #reconcile(guild: Guild, config: Config, ledger: Ledger, recreate: boolean) {
     const [current, snapshot] = await Promise.all([fetchGuild(guild), fetchStructure(guild)]);
-    await applyRoles(guild, config, ledger, snapshot.roles);
+    await applyRoles(guild, config, ledger, snapshot.roles, current.features);
     const renderEmoji = await applyGuildEmojis(guild, config, ledger);
     await applyGuildLayout(guild, config, ledger, snapshot.channels, current, renderChannelTopics(config, renderEmoji), recreate);
     await applyExpressions(guild, config, ledger);

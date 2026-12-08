@@ -1,8 +1,10 @@
 import { isDeepStrictEqual } from 'node:util';
-import { PermissionFlagsBits, RESTJSONErrorCodes, Routes } from 'discord.js';
+import { createHash } from 'node:crypto';
+import { GuildFeature, PermissionFlagsBits, RESTJSONErrorCodes, Routes } from 'discord.js';
 import type { APIGuildMember, APIRole, Guild } from 'discord.js';
 import { guildChannelFields, resolveChannel } from './config.js';
 import type { ChannelConfig, Config } from './config.js';
+import { decodeDataUri } from './files.js';
 import { channelKinds, channelTypes, supportsChannelType, webhookChannelTypes } from './channels.js';
 import type { ChannelKind } from './channels.js';
 import { createRoleResolver } from './role-resolver.js';
@@ -107,7 +109,7 @@ async function applyRoleOrder(guild: Guild, roles: APIRole[], requested: Readonl
   }
 }
 
-export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, roles: APIRole[]) {
+export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, roles: APIRole[], features: readonly string[]) {
   const rest = guild.client.rest;
   const route = Routes.guildRoles(guild.id);
   const resolver = createRoleResolver(config['virtual-roles']);
@@ -129,6 +131,10 @@ export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, r
   for (const [key, entry] of desired) {
     const current = ledger.find('roles', key, roles.filter((role) => !role.managed && role.id !== guild.id),
       (role) => role.id, (role) => role.name === entry.name);
+    const icon = changedRoleIcon(entry.icon, current?.icon);
+    if (icon && !features.includes(GuildFeature.RoleIcons)) {
+      throw new Error(`Не удалось настроить значок роли «${key}»: Discord не включил возможность ROLE_ICONS на сервере.`);
+    }
     const { permissions } = entry;
     const primaryColor = entry.color === undefined ? undefined : Number.parseInt(entry.color.slice(1), 16);
     const colors = primaryColor === undefined ? undefined : {
@@ -137,7 +143,7 @@ export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, r
     };
     const body = {
       name: entry.name, permissions: permissions === undefined ? undefined : permissionMasks(permissions).allow,
-      colors, hoist: entry.hoist, mentionable: entry.mentionable,
+      colors, icon, hoist: entry.hoist, mentionable: entry.mentionable,
     };
     let role: APIRole;
     if (!current) {
@@ -151,6 +157,7 @@ export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, r
         name: role.name !== body.name ? body.name : undefined,
         permissions: role.permissions !== body.permissions ? body.permissions : undefined,
         colors: primaryColor !== (role.colors?.primary_color ?? role.color) ? body.colors : undefined,
+        icon: body.icon,
         hoist: role.hoist !== body.hoist ? body.hoist : undefined,
         mentionable: role.mentionable !== body.mentionable ? body.mentionable : undefined,
       };
@@ -166,6 +173,13 @@ export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, r
     const current = created ? await rest.get(route) as APIRole[] : roles;
     await applyRoleOrder(guild, current, requested);
   }
+}
+
+function changedRoleIcon(icon: string | null | undefined, current: string | null | undefined) {
+  if (icon === null) return current ? null : undefined;
+  if (icon === undefined) return;
+  const hash = createHash('md5').update(decodeDataUri(icon).bytes).digest('hex');
+  if (hash !== current) return icon;
 }
 
 function normalizedName(name: string, type: ChannelKind) {

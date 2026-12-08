@@ -16,6 +16,7 @@ interface GuildState {
   posts: Record<string, PostState>;
   media?: Record<string, string>;
   mediaIndex?: Record<string, string[]>;
+  webhookAvatars?: Record<string, { source: string; discord: string | null }>;
   replacements: Record<string, string>;
 }
 
@@ -65,6 +66,7 @@ export class Ledger {
     this.data.replacements = {};
     delete this.data.media;
     delete this.data.mediaIndex;
+    delete this.data.webhookAvatars;
     await this.save();
   }
 

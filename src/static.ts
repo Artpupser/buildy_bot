@@ -1,9 +1,12 @@
+import { createHash } from 'node:crypto';
 import { RESTJSONErrorCodes, WebhookType } from 'discord.js';
 import type { APIEmbed, Guild, Webhook } from 'discord.js';
 import type { Config } from './config.js';
 import { hasDiscordErrorCode, withDiscordPermissions } from './discord-permissions.js';
 import type { RenderInlineEmoji } from './inline-emoji.js';
 import { splitDiscordMessage } from './files.js';
+import { splitPostMedia } from './post-layout.js';
+import type { ImagePlacement } from './post-layout.js';
 import type { Ledger, PostState } from './state.js';
 import { auditReason, channelId } from './structure.js';
 
@@ -30,11 +33,47 @@ async function clearPost(hook: Webhook | undefined, post: PostState, retain = 0)
 }
 
 function comparableEmbeds(embeds: readonly APIEmbed[]) {
-  return embeds.map(({ title, url, image }) => {
-    const address = image?.url;
-    const stable = address?.startsWith('https://cdn.discordapp.com/') ? address.split('?')[0] : address;
-    return [title, url, stable];
-  });
+  const stable = (address?: string) => address?.startsWith('https://cdn.discordapp.com/') ? address.split('?')[0] : address;
+  return embeds.map(({ title, url, image, thumbnail, description }) =>
+    [title, url, stable(image?.url), stable(thumbnail?.url), description]);
+}
+
+function postMessages(text: string, media: APIEmbed[], placement: ImagePlacement | undefined) {
+  const { above, thumbnail, below } = splitPostMedia(media, placement, (item) => Boolean(item.image));
+  const parts = text.trim() ? splitDiscordMessage(text) : [];
+  const messages = parts.map((content, index): { content?: string; embeds: APIEmbed[] } => ({
+    content,
+    embeds: index === parts.length - 1 ? [...below] : [],
+  }));
+  if (!messages.length && (thumbnail || below.length)) messages.push({ embeds: [...below] });
+  const first = messages[0];
+  if (thumbnail && first) {
+    first.embeds.unshift({
+      footer: mediaFooter, thumbnail: thumbnail.image, description: first.content, title: first.content ? undefined : thumbnail.title,
+    });
+    delete first.content;
+  }
+  if (above.length) messages.unshift({ embeds: above });
+  return messages.length ? messages : [{ embeds: [] }];
+}
+
+async function configureWebhook(guild: Guild, ledger: Ledger, spec: NonNullable<Config['webhooks']>[string],
+  target: string, bound?: Webhook<WebhookType.Incoming | WebhookType.ChannelFollower>) {
+  const source = typeof spec.avatar === 'string' ? createHash('sha256').update(spec.avatar).digest('hex') : undefined;
+  const known = bound && ledger.data.webhookAvatars?.[bound.id];
+  const avatarChanged = spec.avatar === null ? Boolean(bound?.avatar)
+    : source !== undefined && (!bound?.avatar || known?.source !== source || known.discord !== bound.avatar);
+  const hook = !bound ? await guild.channels.createWebhook({ name: spec.name, channel: target, avatar: spec.avatar ?? undefined, reason: auditReason })
+    : bound.name !== spec.name || avatarChanged
+      ? await bound.edit({ name: spec.name, avatar: avatarChanged ? spec.avatar : undefined, reason: auditReason }) : bound;
+  if (source && (!bound || avatarChanged)) {
+    (ledger.data.webhookAvatars ??= {})[hook.id] = { source, discord: hook.avatar };
+    await ledger.save();
+  } else if (spec.avatar === null && ledger.data.webhookAvatars?.[hook.id]) {
+    delete ledger.data.webhookAvatars[hook.id];
+    await ledger.save();
+  }
+  return hook;
 }
 
 async function updateMessage(hook: Webhook, id: string, content: string, embeds: APIEmbed[]): Promise<boolean> {
@@ -71,8 +110,7 @@ async function publishGuildStatic(guild: Guild, config: Config, ledger: Ledger, 
     const target = channelId(config, ledger, spec.channel);
     const bound = ledger.find('webhooks', key, hooks.filter((hook) => hook.channelId === target).values(),
       (hook) => hook.id, (hook) => hook.name === spec.name);
-    const hook = bound ? (bound.name === spec.name ? bound : await bound.edit({ name: spec.name, reason: auditReason }))
-      : await guild.channels.createWebhook({ name: spec.name, channel: target, reason: auditReason });
+    const hook = await configureWebhook(guild, ledger, spec, target, bound);
     await ledger.bind('webhooks', key, hook.id);
     hooks.set(hook.id, hook);
     configured.set(key, hook);
@@ -100,18 +138,16 @@ async function publishGuildStatic(guild: Guild, config: Config, ledger: Ledger, 
         const url = tenorGifUrl(gif);
         if (url) attachments.push({ image: { url: url.href }, footer: mediaFooter });
       }
-      const text = renderEmoji(post.content.text);
-      const messages = text.trim() ? splitDiscordMessage(text) : [''];
-      for (const [index, text] of messages.entries()) {
-        const embeds = index === messages.length - 1 ? attachments : [];
+      const messages = postMessages(renderEmoji(post.content.text), attachments, post['image-placement']);
+      for (const [index, { content, embeds }] of messages.entries()) {
         const previousId = state.messages[index];
-        if (previousId && await updateMessage(hook, previousId, text, embeds)) continue;
+        if (previousId && await updateMessage(hook, previousId, content ?? '', embeds)) continue;
         if (previousId) {
           await clearPost(hook, state, index);
           state.messages.length = index;
           await ledger.save();
         }
-        state.messages[index] = (await hook.send({ content: text || undefined, allowedMentions, ...(embeds.length ? { embeds } : {}) })).id;
+        state.messages[index] = (await hook.send({ content, allowedMentions, ...(embeds.length ? { embeds } : {}) })).id;
         await ledger.save();
       }
       if (state.messages.length > messages.length) {

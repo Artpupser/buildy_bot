@@ -8,7 +8,7 @@ import { asDataUri } from './files.js';
 const run = promisify(execFile);
 const KiB = 1024;
 export const mediaInputLimit = 16 * 1024 * KiB;
-export const mediaProfiles = ['library', 'guild', 'emoji', 'sticker', 'soundboard'] as const;
+export const mediaProfiles = ['library', 'guild', 'role-icon', 'emoji', 'sticker', 'soundboard'] as const;
 type Profile = typeof mediaProfiles[number];
 type Format = { demuxer: string; mime: string; animated?: boolean; duration?: number; width?: number; height?: number };
 
@@ -56,14 +56,15 @@ export async function optimizeMedia(bytes: Buffer, profile: Profile) {
     try {
       const lottie = JSON.parse(bytes.toString('utf8'));
       if (Array.isArray(lottie?.layers) && typeof lottie.fr === 'number') return result('application/json', bytes, bytes.length);
-    } catch { /* Invalid files are rejected below. */ }
+    } catch {}
   }
   if (!format) throw new Error('Формат файла не поддерживается.');
   const audio = format.mime.startsWith('audio/');
   if ((profile === 'soundboard' && !audio) || (audio && profile !== 'soundboard' && profile !== 'library')) {
     throw new Error('Тип файла не подходит для выбранного поля.');
   }
-  const limit = profile === 'emoji' ? 256 * KiB : ['sticker', 'soundboard'].includes(profile) ? 512 * KiB : 6 * 1024 * KiB - KiB;
+  if (profile === 'role-icon' && format.animated) throw new Error('Для значка роли выберите статическое изображение.');
+  const limit = ['emoji', 'role-icon'].includes(profile) ? 256 * KiB : ['sticker', 'soundboard'].includes(profile) ? 512 * KiB : 6 * 1024 * KiB - KiB;
   const dir = await mkdtemp(join(tmpdir(), 'builder-media-'));
   try {
     const input = join(dir, 'input');
@@ -88,8 +89,8 @@ export async function optimizeMedia(bytes: Buffer, profile: Profile) {
       const maximum = profile === 'soundboard' ? 5.2 : 5;
       if (!duration || duration > maximum) throw new Error(`Анимация или звук должны длиться не более ${maximum} с.`);
     }
-    const size = profile === 'emoji' ? 128 : profile === 'sticker' ? 320 : profile === 'guild' ? 1024 : 1920;
-    const square = profile === 'emoji' || profile === 'sticker';
+    const size = { 'role-icon': 64, emoji: 128, sticker: 320, guild: 1024, library: 1920, soundboard: 1920 }[profile];
+    const square = ['role-icon', 'emoji', 'sticker'].includes(profile);
     if (!audio && (!width || !height || width * height > 40_000_000)) throw new Error('Размер изображения слишком велик или неизвестен.');
     if (format.animated && bytes.length <= limit && (square ? width === size && height === size : Math.max(width, height) <= size)
       && (format.mime === 'image/gif' || (['sticker', 'library'].includes(profile) && format.demuxer === 'apng') ||
@@ -120,7 +121,7 @@ export async function optimizeMedia(bytes: Buffer, profile: Profile) {
       mime = 'image/gif';
       args = ['-an', '-filter_complex', `${filter},fps=15,split[a][b];[a]palettegen=reserve_transparent=1[p];[b][p]paletteuse`,
         '-loop', '0', '-f', 'gif'];
-    } else if (profile === 'sticker' || profile === 'guild') {
+    } else if (['sticker', 'guild', 'role-icon'].includes(profile)) {
       mime = 'image/png';
       args = ['-vf', filter, '-frames:v', '1', '-c:v', 'png', '-f', 'image2', '-update', '1'];
     } else {

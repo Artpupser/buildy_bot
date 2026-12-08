@@ -43,7 +43,8 @@ export async function exportLive(guild: Guild, ledger: Ledger, media: boolean): 
     const key = ledger.key('roles', role.id) ?? `role-${role.id}`;
     roleKeys.set(role.id, key);
     roles[key] = { name: role.name, position: index, permissions: permissionsFromMasks(role.permissions),
-      color: roleColor(role.colors?.primary_color ?? role.color), hoist: role.hoist, mentionable: role.mentionable };
+      color: roleColor(role.colors?.primary_color ?? role.color), hoist: role.hoist, mentionable: role.mentionable,
+      icon: role.icon ? await asset(`/role-icons/${role.id}/${role.icon}.png`, 'image/png') : undefined };
   }
   for (const channel of snapshot.channels) {
     if (!supportedKind(channel.type) || ledger.data.replacements[channel.id]) continue;
@@ -52,7 +53,10 @@ export async function exportLive(guild: Guild, ledger: Ledger, media: boolean): 
   for (const hook of hooks.values()) {
     const channel = channelKeys.get(hook.channelId);
     if (!channel || !ownedWebhook(guild, hook)) continue;
-    webhooks[ledger.key('webhooks', hook.id) ?? `webhook-${hook.id}`] = { name: hook.name, channel };
+    const extension = hook.avatar?.startsWith('a_') ? 'gif' : 'png';
+    webhooks[ledger.key('webhooks', hook.id) ?? `webhook-${hook.id}`] = {
+      name: hook.name, channel, avatar: hook.avatar ? await asset(`/avatars/${hook.id}/${hook.avatar}.${extension}`, `image/${extension}`) : undefined,
+    };
   }
   for (const item of snapshot.channels) {
     const type = supportedKind(item.type);
@@ -66,12 +70,11 @@ export async function exportLive(guild: Guild, ledger: Ledger, media: boolean): 
     }
     const staticPosts = previous?.static && Object.fromEntries(Object.entries(previous.static)
       .filter(([, post]) => webhooks[post.webhook]?.channel === key));
-    // Keep desired content and webhook declarations when a managed webhook was deleted.
     if (previous?.static) {
       for (const [postKey, post] of Object.entries(previous.static)) {
         const hook = saved?.webhooks?.[post.webhook];
         if (!staticPosts || !hook || webhooks[post.webhook]) continue;
-        webhooks[post.webhook] = { ...hook, channel: key };
+        webhooks[post.webhook] = { ...hook, channel: key, avatar: media ? hook.avatar : undefined };
         staticPosts[postKey] = post;
       }
     }

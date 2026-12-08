@@ -2,6 +2,7 @@ export function attachMediaUpload(input, profile, onReady, onError) {
   input.accept = {
     library: 'image/*,audio/*,.m4a,.flac',
     guild: 'image/*',
+    'role-icon': 'image/png,image/jpeg,image/webp',
     emoji: 'image/*',
     sticker: 'image/*,application/json,.json',
     soundboard: 'audio/*,.m4a,.flac',

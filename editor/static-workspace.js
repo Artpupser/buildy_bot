@@ -1,7 +1,7 @@
 import { addIcon } from './icons.js';
 import { button, checkboxMenu, element, singleChoice } from './form-controls.js';
 import { nextKey, object, referenceChoices } from './form-schema.js';
-import { assetPreview, postMediaPreview, renderDiscordPreview } from './discord-preview.js';
+import { assetPreview, postMediaPreview, renderDiscordPreview, webhookAvatar } from './discord-preview.js';
 import { textEmojiPicker } from './emoji-picker.js';
 import { attachMediaUpload } from './media-upload.js';
 
@@ -111,7 +111,7 @@ export function renderStaticWorkspace(root, tab, state, actions) {
     preview.append(element('h3', '', 'Предпросмотр'));
     const card = element('div', 'discord-message');
     const header = element('div', 'discord-message-header');
-    header.append(addIcon(element('span', 'discord-avatar'), 'server'),
+    header.append(webhookAvatar(root.webhooks?.[post.webhook]?.avatar, addIcon(element('span', 'discord-avatar'), 'server')),
       element('span', '', root.webhooks?.[post.webhook]?.name ?? 'Публикации'));
     const output = element('div', 'discord-output');
     card.append(header, output);
@@ -125,7 +125,7 @@ export function renderStaticWorkspace(root, tab, state, actions) {
     const count = element('span', 'post-length');
     function previewText() {
       count.textContent = `${editor.value.length.toLocaleString('ru')} символов`;
-      renderDiscordPreview(output, editor.value, media, root.emojis);
+      renderDiscordPreview(output, editor.value, media, root.emojis, post['image-placement']);
     }
     function editText() {
       update(() => write([...postPath, 'content'], { text: editor.value }));
@@ -174,6 +174,7 @@ export function renderStaticWorkspace(root, tab, state, actions) {
       composer.append(element('p', 'field-hint', `Пост ссылается на ${post.content.markdown}. Загрузите файл для предпросмотра или отредактируйте текст в редакторе.`));
     }
     const controls = element('div', 'post-tools');
+    composer.append(actions.renderPostPlacement(postPath, post['image-placement']));
     const webhook = singleChoice('Вебхук поста', referenceChoices(root, 'webhooks', { channel: state.channel }), post.webhook, (key) => {
       if (key) update(() => write([...postPath, 'webhook'], key), true);
     }, { required: true, placeholder: 'Вебхук поста' });

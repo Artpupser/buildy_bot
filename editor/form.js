@@ -1,6 +1,6 @@
 import { isMap, isSeq } from '/assets/yaml/dist/index.js';
 import { addIcon } from './icons.js';
-import { groups, renderSectionNavigation, staticSections, labels, recordNames, choiceLabel, channelTemplates, newRecordNames } from './form-layout.js';
+import { groups, renderSectionNavigation, staticSections, customSections, labels, recordNames, choiceLabel, channelTemplates, newRecordNames } from './form-layout.js';
 import { button, element, singleChoice, checkboxMenu, permissionRows } from './form-controls.js';
 import { createSchema, object, schemaOptions, referenceChoices, nextKey } from './form-schema.js';
 
@@ -389,7 +389,7 @@ export function createForm({ navigation, sectionSelect, content, onChange, onErr
     input.setAttribute('aria-label', label);
     if (choices) {
       if (value === undefined) input.append(new Option('Выбрать', '', true, true));
-      for (const [index, item] of choices.entries()) input.append(new Option(choiceLabel(path.at(-1), item), String(index)));
+      for (const [index, item] of choices.entries()) input.append(new Option(schema['x-editor-labels']?.[item] ?? choiceLabel(path.at(-1), item), String(index)));
       if (value !== undefined) input.value = String(choices.indexOf(value));
       input.addEventListener('change', () => {
         if (input.value !== '') set(path, choices[Number(input.value)], true);
@@ -467,7 +467,7 @@ export function createForm({ navigation, sectionSelect, content, onChange, onErr
       const file = element('input', 'media-input');
       file.type = 'file';
       file.setAttribute('aria-label', `Загрузить файл — ${label}`);
-      const profile = { emojis: 'emoji', stickers: 'sticker', soundboard: 'soundboard', 'static-media': 'library' }[path[0]] ?? 'guild';
+      const profile = { emojis: 'emoji', stickers: 'sticker', soundboard: 'soundboard', 'static-media': 'library', roles: 'role-icon', 'virtual-roles': 'role-icon' }[path[0]] ?? 'guild';
       attachMediaUpload(file, profile, (data) => {
         if (!new RegExp(schema.pattern).test(data)) return onError('Формат файла не поддерживается.');
         set(path, data, true);
@@ -719,13 +719,58 @@ export function createForm({ navigation, sectionSelect, content, onChange, onErr
     body.append(layout);
   }
 
+  function featureLink(label, url) {
+    const link = element('a', 'external-link', label);
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    return link;
+  }
+
+  function renderServerFeatures(body, properties) {
+    const links = element('div', 'field-actions');
+    if (active === 'carl-bot') {
+      body.append(element('p', 'field-hint', 'Добавьте Carl-bot на сервер и настройте его роли, команды и уведомления в панели Carl-bot.'));
+      links.append(featureLink('Открыть панель Carl-bot', 'https://carl.gg/'), featureLink('Документация Carl-bot', 'https://docs.carl.gg/'));
+      body.append(links);
+      return;
+    }
+    const fields = element('div', 'form-fields');
+    const keys = {
+      'boost-1': ['icon', 'splash', 'premium_progress_bar_enabled'],
+      'boost-2': ['banner'],
+      'boost-3': ['banner'],
+      discovery: ['discoverable', 'description', 'preferred_locale'],
+    }[active];
+    if (active === 'discovery') {
+      links.append(featureLink('Требования к «Путешествиям»', 'https://support.discord.com/hc/ru/articles/360030843331-How-to-enable-your-server-for-Server-Discovery'));
+    } else {
+      links.append(featureLink('Возможности уровней буста', 'https://support.discord.com/hc/en-us/articles/360028038352-Server-Boosting-FAQ'));
+    }
+    for (const key of keys) {
+      const label = active === 'boost-3' && key === 'banner' ? 'Анимированный баннер' : labels[key] ?? key;
+      fields.append(field(properties.guild.properties[key], ['guild', key], root.guild?.[key], label));
+    }
+    if (active === 'boost-2') {
+      const schema = models['Config.roles.entry'].properties.icon;
+      for (const [key, role] of Object.entries(root.roles ?? {})) {
+        fields.append(field(schema, ['roles', key, 'icon'], role?.icon, `Значок роли «${role?.name || key}»`));
+      }
+      if (!Object.keys(root.roles ?? {}).length) links.append(button('Настроить роли', () => navigate('roles'), 'role', 'quiet'));
+    }
+    if (active === 'boost-3') {
+      links.append(featureLink('Настроить короткую ссылку в Discord', 'https://support.discord.com/hc/en-us/articles/115001542132-Custom-Invite-Link'));
+    }
+    body.append(fields, links);
+  }
+
   function render() {
     if (!draft || !models) return;
     for (const detail of content.querySelectorAll('details[data-form-path]')) opened.set(detail.dataset.formPath, detail.open);
     root = draft.toJS({ maxAliasCount: 0 }) ?? {};
     roleResolver = createRoleResolver(root['virtual-roles']);
     const properties = models.Config.properties;
-    if (!Object.hasOwn(properties, active) && !Object.hasOwn(staticSections, active) && active !== 'server-preview') active = 'version';
+    if (!Object.hasOwn(properties, active) && !Object.hasOwn(staticSections, active) && !customSections.has(active)) active = 'version';
     const section = renderSectionNavigation(navigation, sectionSelect, { properties, root, active, navigate });
     const schema = properties[active];
     const value = Object.hasOwn(root, active) ? root[active] : undefined;
@@ -742,9 +787,15 @@ export function createForm({ navigation, sectionSelect, content, onChange, onErr
       body.append(renderServerPreview(root, roleResolver, serverPreview));
       return;
     }
+    if (customSections.has(active)) {
+      renderServerFeatures(body, properties);
+      return;
+    }
     if (Object.hasOwn(staticSections, active)) {
       body.append(renderStaticWorkspace(root, staticSections[active], staticState, {
         write, remove: (path) => draft.deleteIn(path), update, rerender: render, error: onError,
+        renderPostPlacement: (path, value) => field(models['Config.channels.entry.static.entry'].properties['image-placement'],
+          [...path, 'image-placement'], value, 'Расположение изображений'),
         openSection: (tab) => navigate(Object.keys(staticSections).find((key) => staticSections[key] === tab)),
       }));
       return;

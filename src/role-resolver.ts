@@ -38,6 +38,7 @@ interface RoleSettings<P> {
   permissions?: P;
   position?: number;
   color?: string;
+  icon?: string | null;
   hoist?: boolean;
   mentionable?: boolean;
 }

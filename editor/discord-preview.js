@@ -1,6 +1,7 @@
 import MarkdownIt from '/assets/markdown-it.js';
 import { object } from './form-schema.js';
 import { element } from './form-controls.js';
+import { splitPostMedia } from '/assets/post-layout.js';
 import { discordEmojiPattern, serverEmojiPattern } from '/assets/inline-emoji.js';
 
 const markdown = new MarkdownIt({ html: false, breaks: true, linkify: true });
@@ -10,7 +11,6 @@ markdown.renderer.rules.image = (tokens, index) => {
   return markdown.utils.escapeHtml(token.content || 'Изображение');
 };
 
-// Discord uses vertical bars as inline delimiters in addition to Markdown punctuation.
 const terminator = /[\n!#$%&*+\-:<=>@\[\\\]^_`{|}~]/g;
 markdown.inline.ruler.at('text', (state, silent) => {
   terminator.lastIndex = state.pos;
@@ -110,7 +110,7 @@ export function postMediaPreview(post, library = {}) {
   ];
 }
 
-export function renderDiscordPreview(target, text, media = [], emojis = {}) {
+export function renderDiscordPreview(target, text, media = [], emojis = {}, placement) {
   const body = element('div', 'discord-markdown');
   if (text.trim()) body.innerHTML = markdown.render(text, { emojis: emojis ?? {} });
   else if (!media.length) body.append(element('p', 'field-hint', 'Добавьте текст или медиа, чтобы увидеть пост.'));
@@ -134,26 +134,43 @@ export function renderDiscordPreview(target, text, media = [], emojis = {}) {
       }
     });
   }
-  target.replaceChildren(body);
-  if (media.length) {
-    const grid = element('div', 'discord-media');
-    for (const item of media) {
-      const card = element('figure');
-      if (item.src) {
-        const node = element(item.audio ? 'audio' : 'img');
-        node.src = item.src;
-        if (item.audio) {
-          node.controls = true;
-          node.preload = 'none';
-        } else {
-          node.alt = item.title;
-          node.loading = 'lazy';
-        }
-        card.append(node);
+  const { above, thumbnail, below } = splitPostMedia(media, placement, (item) => !item.audio);
+  target.replaceChildren();
+  if (above.length) target.append(mediaGrid(above));
+  if (thumbnail) {
+    const row = element('div', 'discord-thumbnail-row');
+    row.append(body, mediaGrid([thumbnail]));
+    target.append(row);
+  } else target.append(body);
+  if (below.length) target.append(mediaGrid(below));
+}
+
+function mediaGrid(media) {
+  const grid = element('div', 'discord-media');
+  for (const item of media) {
+    const card = element('figure');
+    if (item.src) {
+      const node = element(item.audio ? 'audio' : 'img');
+      node.src = item.src;
+      if (item.audio) {
+        node.controls = true;
+        node.preload = 'none';
+      } else {
+        node.alt = item.title;
+        node.loading = 'lazy';
       }
-      card.append(element('figcaption', '', item.title));
-      grid.append(card);
+      card.append(node);
     }
-    target.append(grid);
+    card.append(element('figcaption', '', item.title));
+    grid.append(card);
   }
+  return grid;
+}
+
+export function webhookAvatar(avatar, fallback) {
+  if (typeof avatar !== 'string' || !/^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*$/.test(avatar)) return fallback;
+  const image = element('img', 'discord-avatar');
+  image.src = avatar;
+  image.alt = '';
+  return image;
 }
