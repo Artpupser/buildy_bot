@@ -133,6 +133,12 @@ async function reconcileCommunitySettings(guild: Guild, config: Config, ledger: 
   if (config.automod) await applyAutoMod(guild, config.automod, ledger, channel, role);
 }
 
+function isDefaultAutoModRule(rule: APIAutoModerationRule) {
+  const discordAutoModUserId = '1008776202191634432';
+  return rule.creator_id === discordAutoModUserId
+    && SnowflakeUtil.timestampFrom(rule.id) < SnowflakeUtil.timestampFrom(rule.guild_id);
+}
+
 function comparableActions(actions: readonly { type: number; metadata?: object }[]) {
   return actions.map(({ type, metadata }) => ({
     type, metadata: Object.fromEntries(Object.entries(metadata ?? {}).filter(([, value]) => value != null)),
@@ -146,9 +152,14 @@ function sameIds(wanted: string[] | undefined, current: string[]) {
 async function applyAutoMod(guild: Guild, rules: NonNullable<Config['automod']>, ledger: Ledger,
   channel: (ref: string) => string, role: (ref: string) => string) {
   const rest = guild.client.rest;
-  const current = await fetchAutoMod(guild);
+  const live = await fetchAutoMod(guild);
+  const current = live.filter((rule) => !isDefaultAutoModRule(rule));
+  const defaults = live.filter(isDefaultAutoModRule);
   for (const [key, spec] of Object.entries(rules)) {
-    const existing = ledger.find('automod', key, current, (entry) => entry.id, (entry) => entry.name === spec.name);
+    const saved = ledger.find('automod', key, current, (entry) => entry.id, (entry) => entry.name === spec.name);
+    const baseline = saved ? undefined : ledger.find('automod', key, defaults, (entry) => entry.id,
+      (entry) => entry.name === spec.name && entry.trigger_type === spec.trigger_type);
+    const existing = saved ?? baseline;
     if (existing && existing.trigger_type !== spec.trigger_type) {
       throw new Error(`У правила «${key}» нельзя изменить тип триггера. Используйте другой ключ и имя.`);
     }
@@ -175,12 +186,21 @@ async function applyAutoMod(guild: Guild, rules: NonNullable<Config['automod']>,
       await ledger.bind('automod', key, existing.id);
       continue;
     }
-    const result = await withDiscordPermissions(`настройка правила AutoMod «${key}»`, communityPermissionHint,
-      () => existing
-        ? rest.patch(Routes.guildAutoModerationRule(guild.id, existing.id), { body, reason: auditReason })
-        : rest.post(Routes.guildAutoModerationRules(guild.id), { body: { ...body, trigger_type: spec.trigger_type }, reason: auditReason }));
-    const rule = result as APIAutoModerationRule;
-    if (!existing) current.push(rule);
+    const operation = saved ? 'изменение' : 'создание';
+    const rule = await withDiscordPermissions(`${operation} правила AutoMod «${key}»`, communityPermissionHint,
+      () => (saved
+        ? rest.patch(Routes.guildAutoModerationRule(guild.id, saved.id), { body, reason: auditReason })
+        : rest.post(Routes.guildAutoModerationRules(guild.id), {
+          reason: auditReason,
+          body: {
+            ...body, trigger_type: spec.trigger_type,
+            trigger_metadata: baseline ? { ...baseline.trigger_metadata, ...body.trigger_metadata } : body.trigger_metadata,
+            enabled: body.enabled ?? baseline?.enabled,
+            exempt_channels: body.exempt_channels ?? baseline?.exempt_channels,
+            exempt_roles: body.exempt_roles ?? baseline?.exempt_roles,
+          },
+        })) as Promise<APIAutoModerationRule>);
+    if (!saved) current.push(rule);
     await ledger.bind('automod', key, rule.id);
   }
 }
