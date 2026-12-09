@@ -1,40 +1,46 @@
+import {
+  IconAlertTriangle, IconBolt, IconCompass, IconDoorEnter, IconEye, IconFileCode, IconFlame, IconGif,
+  IconLayoutDashboard, IconLayoutGrid, IconLayersIntersect, IconMessage2, IconMoodSmile, IconPhoto, IconRobot,
+  IconRocket, IconRoute, IconServer, IconServerCog, IconShieldCheck, IconSitemap, IconSticker, IconUsersGroup,
+  IconVolume2, IconWebhook, IconWorld,
+} from '@tabler/icons-react';
 import type { Schema, Sections } from '../../core/types';
 
-export const groups: Sections = [
+const groups: Sections = [
   ['Сервер', [
-    ['guild', 'Профиль и настройки', 'server'], ['widget', 'Виджет', 'grid'],
-    ['automod', 'Автомодерация', 'shield'], ['incidents', 'Инциденты', 'alert'],
+    ['guild', 'Профиль и настройки', IconServerCog], ['widget', 'Виджет', IconLayoutDashboard],
+    ['automod', 'Автомодерация', IconShieldCheck], ['incidents', 'Инциденты', IconAlertTriangle],
   ]],
   ['Каналы и роли', [
-    ['channels', 'Каналы и категории', 'hash'], ['roles', 'Роли', 'users'],
-    ['everyone', 'Роль @everyone', 'role'],
+    ['channels', 'Каналы и категории', IconSitemap], ['roles', 'Роли', IconUsersGroup],
+    ['everyone', 'Роль @everyone', IconWorld],
   ]],
   ['Сообщество', [
-    ['welcome-screen', 'Экран приветствия', 'door'], ['onboarding', 'Онбординг', 'list'],
-    ['webhooks', 'Вебхуки', 'link'],
+    ['welcome-screen', 'Экран приветствия', IconDoorEnter], ['onboarding', 'Онбординг', IconRoute],
+    ['webhooks', 'Вебхуки', IconWebhook],
   ]],
   ['Контент', [
-    ['content-posts', 'Посты', 'list'], ['content-tenor', 'GIF из Tenor', 'smile'],
-    ['static-media', 'Медиатека', 'folder'], ['emojis', 'Эмодзи', 'smile'],
-    ['soundboard', 'Звуковая панель', 'sound'], ['stickers', 'Стикеры', 'sticker'],
+    ['content-posts', 'Посты', IconMessage2], ['content-tenor', 'GIF из Tenor', IconGif],
+    ['static-media', 'Медиатека', IconPhoto], ['emojis', 'Эмодзи', IconMoodSmile],
+    ['soundboard', 'Звуковая панель', IconVolume2], ['stickers', 'Стикеры', IconSticker],
   ]],
   ['Виртуализация', [
-    ['virtual-roles', 'Виртуальные роли', 'layers'], ['system-channels', 'Виртуальные системные каналы', 'server'],
+    ['virtual-roles', 'Виртуальные роли', IconLayersIntersect], ['system-channels', 'Виртуальные системные каналы', IconServer],
   ]],
-  ['Предпросмотр', [['server-preview', 'Полный предпросмотр', 'grid']]],
+  ['Предпросмотр', [['server-preview', 'Полный предпросмотр', IconEye]]],
   ['Буст-функции', [
-    ['boost-1', 'Уровень 1', 'layers'], ['boost-2', 'Уровень 2', 'layers'], ['boost-3', 'Уровень 3', 'layers'],
+    ['boost-1', 'Уровень 1', IconBolt], ['boost-2', 'Уровень 2', IconFlame], ['boost-3', 'Уровень 3', IconRocket],
   ]],
-  ['Интеграция ботов', [['carl-bot', 'Carl-bot', 'link']]],
-  ['Улучшения', [['discovery', 'Путешествия', 'server']]],
-  ['Файл', [['version', 'Версия формата', 'code']]],
+  ['Интеграция ботов', [['carl-bot', 'Carl-bot', IconRobot]]],
+  ['Улучшения', [['discovery', 'Путешествия', IconCompass]]],
+  ['Файл', [['version', 'Версия формата', IconFileCode]]],
 ];
 
 export function listSections(properties: Record<string, Schema>): Sections {
   const sections = groups.flatMap(([, entries]) => entries);
   const known = new Set(sections.map(([id]) => id));
   const extra = Object.keys(properties).filter((key) => !known.has(key) && !['migrations', 'origin'].includes(key));
-  return extra.length ? [...groups, ['Другие настройки', extra.map((key) => [key, key, 'grid'])]] : groups;
+  return extra.length ? [...groups, ['Другие настройки', extra.map((key) => [key, key, IconLayoutGrid])]] : groups;
 }
 
 export const labels: Record<string, string> = {

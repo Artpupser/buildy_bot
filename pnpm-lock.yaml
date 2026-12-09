@@ -175,12 +175,18 @@ importers:
 
   .:
     dependencies:
+      '@bgotink/kdl':
+        specifier: ^0.4.2
+        version: 0.4.2
       '@sapphire/framework':
         specifier: ^6.0.0
         version: 6.0.0(discord.js@14.28.1)
       '@scalar/api-reference':
         specifier: 1.87.0
         version: 1.87.0(@oxc-project/types@0.160.0)(lightningcss@1.33.0)(rolldown@1.3.4)(tailwindcss@4.3.5)(typescript@6.0.3)(vite@8.4.1(@types/node@24.19.2)(yaml@2.9.1))(zod@4.6.7)
+      '@toon-format/toon':
+        specifier: ^4.4.0
+        version: 4.4.0
       commander:
         specifier: ^15.1.0
         version: 15.1.0
@@ -301,6 +307,9 @@ packages:
   '@babel/types@7.29.17':
     resolution: {integrity: sha512-kzo3lZUbI0gARA4QvhmOTH/aws2SrZ880ECQRIjPPSrdfBM0bZCkj1U7UN2fB0GNeXayqCiLVXa2+1jAhn377Q==}
     engines: {node: '>=6.9.0'}
+
+  '@bgotink/kdl@0.4.2':
+    resolution: {integrity: sha512-g0Atx31WrqePx0PMyBQ+GWTKRzrZpfj7K+wrcmGRpeNpsgz/U1iQIYIkGsZdCM9+zEQ7ADzOuQBcPiQKQoRCVw==}
 
   '@biomejs/biome@2.6.10':
     resolution: {integrity: sha512-cpdkEmVimYKUOu9GtaDQs7HEPLknqyfBzlBONfkI05VGR7WkL0kTdQ9Fy/dl7S7Do8KDE3dxO7BJx4teWQRwoQ==}
@@ -839,6 +848,9 @@ packages:
     resolution: {integrity: sha512-/dsSFmFXcNHI3+USmErugl8Ne/XrrqbGiq2aaJKercdKq+0XYiNTEhXoHeHNjKaS9lYUAR0V72upf/ZUQQ2Xyw==}
     peerDependencies:
       vue: ^2.7.0 || ^3.0.0
+
+  '@toon-format/toon@4.4.0':
+    resolution: {integrity: sha512-A6UcsVoWbNdhdLNhJbe6JpRlocmf/DZGG57fur3bd8oQtsjBaKWo2hHbOU2zTuy+byUmLIOyP1xJeitopCZzpQ==}
 
   '@types/chai@5.2.3':
     resolution: {integrity: sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA==}
@@ -2093,6 +2105,8 @@ snapshots:
       '@babel/helper-string-parser': 7.29.17
       '@babel/helper-validator-identifier': 7.29.17
 
+  '@bgotink/kdl@0.4.2': {}
+
   '@biomejs/biome@2.6.10':
     optionalDependencies:
       '@biomejs/cli-android-arm64': 2.6.10
@@ -2935,6 +2949,8 @@ snapshots:
     dependencies:
       '@tanstack/virtual-core': 3.19.17
       vue: 3.5.47(typescript@6.0.3)
+
+  '@toon-format/toon@4.4.0': {}
 
   '@types/chai@5.2.3':
     dependencies:

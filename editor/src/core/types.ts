@@ -1,9 +1,13 @@
+import type { TablerIcon } from '@tabler/icons-react';
+import type { ConfigFormat } from '../../../src/shared/constants/config-formats';
+
 export type Schema = {
   type?: string;
   description?: string;
   title?: string;
   deprecated?: boolean;
   'x-editor-inline-emoji'?: boolean;
+  'x-editor-color'?: boolean;
   'x-editor-group'?: string;
   'x-editor-permissions'?: boolean;
   'x-editor-permission-groups'?: { id: string; title: string }[];
@@ -29,8 +33,8 @@ export type Schema = {
 };
 
 export type Models = Record<string, Schema>;
-export type Entry = readonly [key: string, label: string, icon: string];
+export type Entry = readonly [key: string, label: string, icon: TablerIcon];
 export type Sections = readonly (readonly [string, readonly Entry[]])[];
-export type Format = 'yml' | 'json' | 'toml';
+export type Format = ConfigFormat;
 export type Mode = 'yaml' | 'visual';
 export type Draft = { yaml: string; name: string; mode: Mode };

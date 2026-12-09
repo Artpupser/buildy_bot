@@ -1,4 +1,4 @@
-.builder-content { min-width: 0; width: min(100%, 1600px); margin-inline: auto; }
+.builder-content { min-width: 0; width: 100%; }
 .builder-navigation { overflow: auto; overscroll-behavior: contain; }
 .builder-toolbar { min-height: 100%; }
 .builder-source textarea { font-family: var(--mantine-font-family-monospace); tab-size: 2; }
@@ -62,4 +62,23 @@
 .discord-subtext {
   color: var(--mantine-color-dimmed);
   font-size: var(--mantine-font-size-xs);
+}
+
+.carl-layout {
+  display: grid;
+  grid-template-columns: minmax(13rem, 19rem) minmax(0, 1fr);
+  gap: var(--mantine-spacing-lg);
+  align-items: start;
+}
+
+.carl-settings,
+.carl-entry {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 62em) {
+  .carl-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

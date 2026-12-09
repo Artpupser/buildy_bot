@@ -23,12 +23,13 @@ const policy = z.strictObject({
 });
 const discordId = z.string().regex(/^\d{17,20}$/);
 const resourceId = discordId.optional().describe('Discord ID существующего объекта. Builder обновляет найденный объект на месте. Если ID отсутствует на сервере, Builder ищет объект по имени или создаёт его.');
+const hexColor = z.string().regex(/^#[0-9a-f]{6}$/i).meta({ 'x-editor-color': true });
 const role = z.strictObject({
   name: name.optional().describe('Название роли. Можно унаследовать его из виртуальной роли. При первой загрузке используется для поиска существующей роли.'),
   template: templateKey,
   permissions: permissionsSchema.optional().describe('Права роли по именам Discord. −1 запрещает, 0 отменяет решение из шаблона, 1 разрешает. Discord хранит у серверной роли только маску разрешений.'),
   position: z.number().int().min(1).max(250).optional().describe('Порядок среди ролей с заданной позицией. Чем больше число, тем выше роль. При одинаковых значениях сохраняется текущий порядок Discord. Переставляемые роли должны находиться ниже верхней роли бота.'),
-  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional().describe('Цвет роли в формате #RRGGBB. Заключите значение в кавычки YAML.'),
+  color: hexColor.optional().describe('Цвет роли в формате #RRGGBB. Заключите значение в кавычки YAML.'),
   icon: image.nullable().optional().describe('Значок роли в data URI Base64. Требуется доступ к значкам ролей. null удаляет значок.'),
   hoist: z.boolean().optional().describe('Показывать участников с ролью отдельной группой в списке участников.'),
   mentionable: z.boolean().optional().describe('Разрешать обычным участникам упоминать эту роль.'),
@@ -203,7 +204,7 @@ const origin = z.strictObject({
 const carlEmbed = z.strictObject({
   title: z.string().max(256).optional().describe('Заголовок вложения в редакторе Embed Carl-bot.'),
   description: z.string().max(4096).optional().describe('Описание вложения Carl-bot.'),
-  color: z.string().regex(/^#[0-9a-f]{6}$/i).optional().describe('Цвет полосы вложения в формате #RRGGBB.'),
+  color: hexColor.optional().describe('Цвет полосы вложения в формате #RRGGBB.'),
 }).describe('Базовое вложение. Оно переносится в Embed Builder и служит основой для блоков embed в TagScript.');
 const carlHandoff = z.strictObject({
   name: name.describe('Название настройки, объявления или шаблона Carl-bot.'),

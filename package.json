@@ -18,8 +18,10 @@
     "build:editor": "tsc -p editor/tsconfig.json && vite build --config editor/vite.config.ts"
   },
   "dependencies": {
+    "@bgotink/kdl": "^0.4.2",
     "@sapphire/framework": "^6.0.0",
     "@scalar/api-reference": "1.87.0",
+    "@toon-format/toon": "^4.4.0",
     "commander": "^15.1.0",
     "discord.js": "14.28.1",
     "fflate": "^0.8.4",

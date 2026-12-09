@@ -1,14 +1,16 @@
 import {
-  Anchor, Button, ColorInput, CopyButton, Group, MultiSelect, Paper, Select, SimpleGrid, Stack, Text,
+  Anchor, Button, CopyButton, Group, MultiSelect, NavLink, Paper, Select, SimpleGrid, Stack, Text,
   Textarea, TextInput, Title,
 } from '@mantine/core';
-import { IconCopy, IconExternalLink, IconPlus, IconTrash } from '@tabler/icons-react';
+import { IconCopy, IconExternalLink, IconFileSettings, IconPlus, IconTrash } from '@tabler/icons-react';
 import { useMemo, useRef, useState } from 'react';
 import { parseDocument, isMap } from 'yaml';
-import { carlDocs, carlModules } from '../../../../src/modules/resources/features/carl-catalog';
+import { carlDocs } from '../../../../src/modules/resources/features/carl-catalog';
 import type { CarlModule } from '../../../../src/modules/resources/features/carl-catalog';
 import type { Config } from '../../../../src/modules/configuration/schemas/config.schema';
 import type { Models } from '../../core/types';
+import { ColorField } from '../../shared/ColorField';
+import { CarlNavigation } from './CarlNavigation';
 import { TemplateEditor } from './TemplateEditor';
 import type { TemplateEmbed } from './tag-preview';
 
@@ -23,8 +25,7 @@ function EmbedFields({ value, onChange }: { value?: TemplateEmbed; onChange(valu
       onChange={(e) => onChange({ ...value, title: e.currentTarget.value || undefined })} />
     <TextInput label="Описание Embed" value={value?.description ?? ''} maxLength={4096}
       onChange={(e) => onChange({ ...value, description: e.currentTarget.value || undefined })} />
-    <ColorInput label="Цвет Embed" value={value?.color ?? ''} format="hex"
-      onChangeEnd={(color) => { if (!color || /^#[0-9a-f]{6}$/i.test(color)) onChange({ ...value, color: color || undefined }); }} />
+    <ColorField label="Цвет Embed" value={value?.color} clearable onChange={(color) => onChange({ ...value, color })} />
   </SimpleGrid>;
 }
 
@@ -91,62 +92,72 @@ export function CarlEditor({ yaml, models, onChange, onError }: {
           variant="default" rightSection={<IconExternalLink size={16} />}>Панель Carl-bot</Button>
       </Group>
     </Group>
-    <Select label="Бесплатный модуль" data={carlModules.map((value) => ({ value, label: carlDocs[value][0] }))}
-      value={module} searchable allowDeselect={false}
-      onChange={(value) => { if (value) { setModule(value as CarlModule); setSelected(0); } }} />
-    <Group justify="space-between">
-      <Title order={3}>{label}</Title>
-      <Anchor href={`https://docs.carl.gg/#/${carlDocs[module][1]}`} target="_blank" rel="noopener noreferrer" size="sm">Официальная инструкция ↗</Anchor>
-    </Group>
-    {module === 'moderation' && <SimpleGrid cols={{ base: 1, md: 2 }}>
-      <Select label="Роль модератора" data={choice(roles, carl.moderation?.role ? [carl.moderation.role] : [])}
-        value={carl.moderation?.role ?? null} searchable clearable onChange={(role) => write(['moderation', 'role'], role ?? undefined)} />
-      <Select label="Канал журнала" data={choice(textChannels, carl.moderation?.['log-channel'] ? [carl.moderation['log-channel']] : [])}
-        value={carl.moderation?.['log-channel'] ?? null} searchable clearable
-        onChange={(channel) => write(['moderation', 'log-channel'], channel ?? undefined)} />
-    </SimpleGrid>}
-    {module === 'autoroles' && <MultiSelect label="Автороли" data={choice(roles, carl.autoroles ?? [])}
-      value={carl.autoroles ?? []} searchable onChange={(values) => write(['autoroles'], values)} />}
-    {module === 'greetings' && <Paper withBorder p="md"><Stack>
-      <Select label="Канал приветствий" data={choice(textChannels, welcome?.channel ? [welcome.channel] : [])}
-        value={welcome?.channel || null} searchable clearable
-        onChange={(channel) => write(['welcome'], channel ? { ...welcome, channel, message: welcome?.message ?? 'Привет, {mention}!' } : undefined)} />
-      {welcome && <>
-        <EmbedFields value={welcome.embed} onChange={(embed) => write(['welcome', 'embed'], embed)} />
-        <TemplateEditor source={welcome.message ?? ''} limit={2000} embed={welcome.embed} onChange={(message) => write(['welcome', 'message'], message)} />
-      </>}
-    </Stack></Paper>}
-    <Group align="end">
-      <Select label="Подготовленные настройки" placeholder="Выберите настройку" style={{ flex: 1 }}
-        data={items.map((entry, index) => ({ value: String(index), label: entry?.name || `Настройка ${index + 1}` }))}
-        value={item ? String(selected) : null} onChange={(value) => setSelected(Number(value ?? 0))} />
-      <Button leftSection={<IconPlus size={16} />} onClick={() => {
-        write(['modules', module], [...items, { ...emptySetup, name: `Настройка ${items.length + 1}` }]);
-        setSelected(items.length);
-      }}>Добавить</Button>
-    </Group>
-    {item && <Paper withBorder p="md"><Stack>
-      <SimpleGrid cols={{ base: 1, md: 3 }}>
-        <TextInput label="Название настройки" maxLength={100} value={item.name} onChange={(e) => editItem({ name: e.currentTarget.value })} />
-        <Select label="Канал" searchable clearable data={choice(channels, item.channel ? [item.channel] : [])}
-          value={item.channel ?? null} onChange={(channel) => editItem({ channel: channel ?? undefined })} />
-        <MultiSelect label="Роли" searchable data={choice(roles, item.roles ?? [])} value={item.roles ?? []}
-          onChange={(values) => editItem({ roles: values })} />
-      </SimpleGrid>
-      <Textarea label="Параметры для переноса" description="Поля панели, значение или команда Carl-bot" autosize minRows={2}
-        maxLength={8000} value={item.settings ?? ''} onChange={(e) => editItem({ settings: e.currentTarget.value || undefined })} />
-      {scriptModules.has(module) && <>
-        <EmbedFields value={item.embed} onChange={(embed) => editItem({ embed })} />
-        <TemplateEditor source={item.script ?? ''} embed={item.embed} onChange={(script) => editItem({ script: script || undefined })} />
-      </>}
-      <Group justify="space-between">
-        {embedJson && <CopyButton value={embedJson}>{({ copy, copied }) => <Button onClick={copy} variant="light">
-          {copied ? 'Скопировано' : 'Копировать Embed JSON'}</Button>}</CopyButton>}
-        <Button variant="subtle" color="red" leftSection={<IconTrash size={16} />} onClick={() => {
-          write(['modules', module], items.filter((_, index) => index !== selected));
-          setSelected(Math.max(0, selected - 1));
-        }}>Удалить настройку</Button>
-      </Group>
-    </Stack></Paper>}
+    <div className="carl-layout">
+      <CarlNavigation active={module} onSelect={(value) => { setModule(value); setSelected(0); }}
+        counts={Object.fromEntries(Object.entries(carl.modules ?? {}).map(([key, entries]) => [key, entries.length]))} />
+      <Stack gap="lg" className="carl-settings">
+        <Group justify="space-between">
+          <Title order={3}>{label}</Title>
+          <Anchor href={`https://docs.carl.gg/#/${carlDocs[module][1]}`} target="_blank" rel="noopener noreferrer" size="sm">Официальная инструкция ↗</Anchor>
+        </Group>
+        {module === 'moderation' && <SimpleGrid cols={{ base: 1, md: 2 }}>
+          <Select label="Роль модератора" data={choice(roles, carl.moderation?.role ? [carl.moderation.role] : [])}
+            value={carl.moderation?.role ?? null} searchable clearable onChange={(role) => write(['moderation', 'role'], role ?? undefined)} />
+          <Select label="Канал журнала" data={choice(textChannels, carl.moderation?.['log-channel'] ? [carl.moderation['log-channel']] : [])}
+            value={carl.moderation?.['log-channel'] ?? null} searchable clearable
+            onChange={(channel) => write(['moderation', 'log-channel'], channel ?? undefined)} />
+        </SimpleGrid>}
+        {module === 'autoroles' && <MultiSelect label="Автороли" data={choice(roles, carl.autoroles ?? [])}
+          value={carl.autoroles ?? []} searchable onChange={(values) => write(['autoroles'], values)} />}
+        {module === 'greetings' && <Paper withBorder p="md"><Stack>
+          <Select label="Канал приветствий" data={choice(textChannels, welcome?.channel ? [welcome.channel] : [])}
+            value={welcome?.channel || null} searchable clearable
+            onChange={(channel) => write(['welcome'], channel ? { ...welcome, channel, message: welcome?.message ?? 'Привет, {mention}!' } : undefined)} />
+          {welcome && <>
+            <EmbedFields value={welcome.embed} onChange={(embed) => write(['welcome', 'embed'], embed)} />
+            <TemplateEditor source={welcome.message ?? ''} limit={2000} embed={welcome.embed} onChange={(message) => write(['welcome', 'message'], message)} />
+          </>}
+        </Stack></Paper>}
+        <Stack gap="xs">
+          <Group justify="space-between">
+            <Title order={4} size="h5">Подготовленные настройки</Title>
+            <Button size="sm" leftSection={<IconPlus size={16} />} onClick={() => {
+              write(['modules', module], [...items, { ...emptySetup, name: `Настройка ${items.length + 1}` }]);
+              setSelected(items.length);
+            }}>Добавить настройку</Button>
+          </Group>
+          {items.length > 0 && <SimpleGrid cols={{ base: 1, sm: 2, xl: 3 }} spacing="xs">
+            {items.map((entry, index) => <Paper key={String(index)} withBorder className="carl-entry">
+              <NavLink component="button" active={index === selected} aria-pressed={index === selected}
+                leftSection={<IconFileSettings size={16} aria-hidden />} label={entry.name || `Настройка ${index + 1}`}
+                onClick={() => setSelected(index)} />
+            </Paper>)}
+          </SimpleGrid>}
+        </Stack>
+        {item && <Paper withBorder p="md"><Stack>
+          <SimpleGrid cols={{ base: 1, md: 3 }}>
+            <TextInput label="Название настройки" maxLength={100} value={item.name} onChange={(e) => editItem({ name: e.currentTarget.value })} />
+            <Select label="Канал" searchable clearable data={choice(channels, item.channel ? [item.channel] : [])}
+              value={item.channel ?? null} onChange={(channel) => editItem({ channel: channel ?? undefined })} />
+            <MultiSelect label="Роли" searchable data={choice(roles, item.roles ?? [])} value={item.roles ?? []}
+              onChange={(values) => editItem({ roles: values })} />
+          </SimpleGrid>
+          <Textarea label="Параметры для переноса" description="Поля панели, значение или команда Carl-bot" autosize minRows={2}
+            maxLength={8000} value={item.settings ?? ''} onChange={(e) => editItem({ settings: e.currentTarget.value || undefined })} />
+          {scriptModules.has(module) && <>
+            <EmbedFields value={item.embed} onChange={(embed) => editItem({ embed })} />
+            <TemplateEditor source={item.script ?? ''} embed={item.embed} onChange={(script) => editItem({ script: script || undefined })} />
+          </>}
+          <Group justify="space-between">
+            {embedJson && <CopyButton value={embedJson}>{({ copy, copied }) => <Button onClick={copy} variant="light">
+              {copied ? 'Скопировано' : 'Копировать Embed JSON'}</Button>}</CopyButton>}
+            <Button variant="subtle" color="red" leftSection={<IconTrash size={16} />} onClick={() => {
+              write(['modules', module], items.filter((_, index) => index !== selected));
+              setSelected(Math.max(0, selected - 1));
+            }}>Удалить настройку</Button>
+          </Group>
+        </Stack></Paper>}
+      </Stack>
+    </div>
   </Stack>;
 }

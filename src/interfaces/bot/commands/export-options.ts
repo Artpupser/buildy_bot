@@ -4,7 +4,7 @@ import { configFormats } from '../../../modules/configuration/config.parser.js';
 export function withExportFormat(command: SlashCommandSubcommandBuilder) {
   return command.addStringOption((option) => option.setName('format').setDescription('Формат файла конфигурации')
     .addChoices(...configFormats.map((value) => ({ name: value.toUpperCase(), value }))))
-    .addBooleanOption((option) => option.setName('compact').setDescription('Компактный YAML или JSON'))
+    .addBooleanOption((option) => option.setName('compact').setDescription('Компактный YAML, JSON или KDL'))
     .addBooleanOption((option) => option.setName('zip').setDescription('Упаковать файл в ZIP'));
 }
 

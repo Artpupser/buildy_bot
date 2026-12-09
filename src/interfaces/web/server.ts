@@ -60,12 +60,10 @@ function openApiDocument() {
           description: 'Проверяет формат и ссылки между объектами конфигурации. Discord и содержимое Markdown-вложений проверяются при применении ботом.',
           requestBody: {
             required: true,
-            content: {
-              'application/yaml': { schema: { $ref: '#/components/schemas/Config' } },
-              'application/json': { schema: { $ref: '#/components/schemas/Config' } },
-              'application/toml': { schema: { type: 'string' } },
-              'application/zip': { schema: { type: 'string', format: 'binary' } },
-            },
+            content: Object.fromEntries([...configFormats, 'zip' as const].map((format) => [
+              configMime[format], { schema: format === 'yml' || format === 'json' ? { $ref: '#/components/schemas/Config' }
+                : format === 'zip' ? { type: 'string', format: 'binary' } : { type: 'string' } },
+            ])),
           },
           responses: Object.fromEntries([
             ['200', 'Конфигурация корректна'],
@@ -105,7 +103,7 @@ async function validate(request: IncomingMessage, response: ServerResponse) {
     : ([...configFormats, 'zip'] as const).find((key) => configMime[key] === contentType);
   if (!format) {
     request.resume();
-    json(response, 415, false, 'Передайте YAML, JSON, TOML или ZIP.');
+    json(response, 415, false, 'Передайте YAML, JSON, TOML, TOON, KDL или ZIP.');
     return;
   }
   const body = await readBody(request, fileLimit);
@@ -118,7 +116,7 @@ async function validate(request: IncomingMessage, response: ServerResponse) {
     await unpackConfig(body, format);
     json(response, 200, true);
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Ошибка проверки YAML.';
+    const message = error instanceof Error ? error.message : 'Ошибка проверки конфигурации.';
     json(response, 422, false, message.slice(0, 3_000));
   }
 }

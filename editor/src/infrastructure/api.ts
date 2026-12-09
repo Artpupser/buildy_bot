@@ -6,10 +6,10 @@ export async function fetchSchema(signal: AbortSignal) {
   return await response.json() as { 'x-editor-formats': Format[]; 'x-editor-file-limit': number; components: { schemas: Models } };
 }
 
-export async function convertConfig(input: string, body: string | File, options: Record<string, string> = {}) {
+export async function convertConfig(input: string, body: string | File, options: Record<string, string> = {}, signal?: AbortSignal) {
   const query = new URLSearchParams({ input, ...options });
   const response = await fetch(`/api/config/convert?${query}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body,
+    method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body, signal,
   });
   if (!response.ok) throw new Error((await response.json()).message ?? 'Не удалось обработать файл.');
   return response;

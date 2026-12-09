@@ -4,11 +4,12 @@ import {
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import {
-  IconBook, IconBrandDiscord, IconCheck, IconCode, IconDownload, IconFolderOpen, IconHash, IconLayersIntersect,
-  IconLayoutGrid, IconLink, IconPlus, IconServer, IconShield, IconSparkles, IconTrash, IconUsers,
+  IconBook, IconBrandDiscord, IconCheck, IconDownload, IconFolderOpen, IconPlus, IconSparkles, IconTrash,
 } from '@tabler/icons-react';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { isMap, parseDocument } from 'yaml';
+import { configFileExtensions } from '../../../src/shared/constants/config-formats';
+import { formatSize } from '../shared/format-size';
 import type { Draft, Format, Mode, Models, Sections } from '../core/types';
 import { listSections } from '../modules/configuration/sections';
 import { startValue } from '../modules/configuration/schema';
@@ -19,11 +20,8 @@ import { blankDraft, useDraft } from '../modules/workspace/useDraft';
 
 const CarlEditor = lazy(async () => ({ default: (await import('../modules/carl-bot/CarlEditor')).CarlEditor }));
 
-const icons = { server: IconServer, hash: IconHash, users: IconUsers, role: IconUsers, layers: IconLayersIntersect,
-  shield: IconShield, code: IconCode, link: IconLink, folder: IconFolderOpen };
 const bytes = new TextEncoder();
-const formatSize = (value: number) => value < 1024 ? `${value} Б` : value < 1024 ** 2
-  ? `${(value / 1024).toFixed(1)} КиБ` : `${(value / 1024 ** 2).toFixed(1)} МиБ`;
+const acceptedFiles = configFileExtensions.map((value) => `.${value}`).join(',');
 
 export function App() {
   const { draft, ready, info, update, reset } = useDraft();
@@ -143,7 +141,7 @@ export function App() {
             onClick={() => change(blankDraft, 'Новый файл')}><IconPlus size={19} /></ActionIcon></Tooltip>
           <Tooltip label="Сбросить черновик"><ActionIcon aria-label="Сбросить черновик" variant="subtle" disabled={!ready}
             onClick={() => setPanel('reset')}><IconTrash size={18} /></ActionIcon></Tooltip>
-          <FileButton resetRef={resetFile} onChange={importFile} accept=".yml,.yaml,.json,.toml,.zip">
+          <FileButton resetRef={resetFile} onChange={importFile} accept={acceptedFiles}>
             {(props) => <Button {...props} id="open" variant="default" size="compact-sm" disabled={!ready}
               leftSection={<IconFolderOpen size={16} />}>Открыть файл</Button>}
           </FileButton>
@@ -158,11 +156,8 @@ export function App() {
       <AppShell.Section grow className="builder-navigation" component="nav" aria-label="Разделы настройки">
         {sections.map(([title, entries]) => <Stack key={title} gap={2} mb="sm">
           <Text px="xs" size="xs" c="dimmed" fw={700}>{title}</Text>
-          {entries.map(([key, label, icon]) => {
-            const Icon = icons[icon as keyof typeof icons] ?? IconLayoutGrid;
-            return <NavLink key={key} component="button" type="button" data-section={key}
-              active={key === active && !!visual} label={label} leftSection={<Icon size={16} />} onClick={() => navigate(key)} />;
-          })}
+          {entries.map(([key, label, Icon]) => <NavLink key={key} component="button" type="button" data-section={key}
+            active={key === active && !!visual} label={label} leftSection={<Icon size={18} aria-hidden />} onClick={() => navigate(key)} />)}
         </Stack>)}
       </AppShell.Section>
       <Anchor href="/reference#models/config" target="_blank" rel="noopener noreferrer" size="sm" px="xs">

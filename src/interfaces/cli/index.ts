@@ -29,7 +29,7 @@ cli.command('validate').description('Проверить конфигурацию
 });
 cli.command('convert').description('Преобразовать конфигурацию').argument('<input>').argument('<output>')
   .addOption(new Option('-f, --format <format>', 'Формат файла внутри ZIP').choices(configFormats))
-  .option('--compact', 'Компактный YAML или JSON')
+  .option('--compact', 'Компактный YAML, JSON или KDL')
   .action(async (input: string, output: string, options: { format?: ConfigFormat; compact?: boolean }) => {
     const extension = configExtension(output);
     const zip = extension === 'zip';

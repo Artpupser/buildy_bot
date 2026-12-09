@@ -29,12 +29,24 @@ migrations:
 `;
 
 test('all formats and ZIP round-trip with explicit null and Discord IDs', async () => {
-  const config = materializeConfig(parseConfig(source));
+  const config = materializeConfig(parseConfig(source.replace('description: null', 'description: null\n  features: []') + `
+everyone:
+  permissions: {}
+'carl-bot':
+  modules:
+    greetings:
+      - name: "Привет: участник"
+        script: "{embed(color):#5865f2}"
+        roles: [readers]
+`));
   for (const format of configFormats) {
     expect(parseConfig(serializeConfig(config, format).toString(), format)).toEqual(config);
     expect(await unpackConfig(packConfig(config, { format, zip: true }), 'zip')).toEqual(config);
   }
   expect(serializeConfig(config, 'yml', true).length).toBeLessThan(serializeConfig(config).length);
+  const compactKdl = serializeConfig(config, 'kdl', true);
+  expect(compactKdl.length).toBeLessThan(serializeConfig(config, 'kdl').length);
+  expect(parseConfig(compactKdl.toString(), 'kdl')).toEqual(config);
 });
 
 test('ZIP materializes Markdown and rejects over-limit expanded content', async () => {

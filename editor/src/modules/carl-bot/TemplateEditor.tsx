@@ -2,6 +2,7 @@ import { Badge, Button, CopyButton, Group, Paper, SimpleGrid, Stack, Text, Texta
 import { IconCopy, IconEye } from '@tabler/icons-react';
 import { useDebouncedValue } from '@mantine/hooks';
 import { useEffect, useRef, useState } from 'react';
+import { ColorField } from '../../shared/ColorField';
 import { DiscordPreview } from '../configuration/DiscordPreview';
 import { previewTemplate, snippets } from './tag-preview';
 import type { PreviewContext, TemplateEmbed } from './tag-preview';
@@ -25,6 +26,19 @@ export function TemplateEditor({ source, onChange, limit = 25_000, embed }: {
     return () => { active = false; };
   }, [delayed, context, embed]);
 
+  const colorTag = Array.from(source.matchAll(/\{embed\(color\):(#[\da-f]{6})\}/gi)).at(-1);
+
+  function setTagColor(color: string | undefined) {
+    const tag = color ? `{embed(color):${color}}` : '';
+    if (colorTag) {
+      const start = colorTag.index;
+      const next = source.slice(0, start) + tag + source.slice(start + colorTag[0].length);
+      if (next.length <= limit) onChange(next);
+    } else if (tag) {
+      insert(tag);
+    }
+  }
+
   function insert(value: string) {
     const start = input.current?.selectionStart ?? source.length;
     const end = input.current?.selectionEnd ?? start;
@@ -42,8 +56,11 @@ export function TemplateEditor({ source, onChange, limit = 25_000, embed }: {
         </Button>}
       </CopyButton>
     </Group>
-    <Group gap={5}>{snippets.map((value) =>
-      <Button size="compact-xs" variant="default" key={value} onClick={() => insert(value)}>{value}</Button>)}</Group>
+    <Group gap="sm" align="end">
+      <Group gap={5} style={{ flex: '1 1 16rem' }}>{snippets.map((value) =>
+        <Button size="compact-xs" variant="default" key={value} onClick={() => insert(value)}>{value}</Button>)}</Group>
+      <ColorField label="Цвет в TagScript" value={colorTag?.[1]} clearable onChange={setTagColor} />
+    </Group>
     <SimpleGrid cols={{ base: 1, md: 2 }}>
       <Textarea ref={input} label="Исходник TagScript" minRows={7} maxRows={18} autosize
         spellCheck={false} value={source} maxLength={limit} onChange={(e) => onChange(e.currentTarget.value)} />

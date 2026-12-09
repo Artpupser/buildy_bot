@@ -3,6 +3,7 @@ import { IconPlus, IconTrash, IconUpload } from '@tabler/icons-react';
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Models, Schema } from '../../core/types';
+import { ColorField } from '../../shared/ColorField';
 import { DiscordPreview } from './DiscordPreview';
 import { EmojiPicker } from './EmojiPicker';
 import { labels } from './sections';
@@ -125,6 +126,7 @@ export function SchemaField(props: Props) {
     onChange={(index) => set(index === null ? undefined : choices[Number(index)])} />;
   else if (emojiMode !== 'reference' && (source['x-editor-ref'] || schema['x-editor-ref'])) input = <Select label={label} searchable clearable
     data={withValues(refs, text ? [text] : [])} value={text || null} onChange={(next) => set(next ?? undefined)} />;
+  else if (schema['x-editor-color']) input = <ColorField label={label} value={text || undefined} onChange={set} />;
   else if (schema.type === 'boolean') input = <Checkbox label={label} checked={value === true} onChange={(e) => set(e.currentTarget.checked)} />;
   else if (schema.type === 'number' || schema.type === 'integer') input = <NumberInput label={label}
     value={typeof value === 'number' ? value : ''} min={schema.minimum} max={schema.maximum}

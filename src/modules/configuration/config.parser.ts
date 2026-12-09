@@ -1,19 +1,28 @@
+import { parse as parseKdl, stringify as stringifyKdl } from '@bgotink/kdl/json';
+import { decode as decodeToon, encode as encodeToon } from '@toon-format/toon';
 import { TomlDate, parse as parseToml, stringify as stringifyToml } from 'smol-toml';
 import { parseDocument, stringify } from 'yaml';
+import { configFileExtensions, configFormats } from '../../shared/constants/config-formats.js';
+import type { ConfigFormat } from '../../shared/constants/config-formats.js';
 import { fileLimit } from '../../shared/constants/limits.js';
 import { validateConfigValue } from './config.validator.js';
 import type { Config } from './schemas/config.schema.js';
 
-export const configFormats = ['yml', 'json', 'toml'] as const;
-export type ConfigFormat = typeof configFormats[number];
-export const configMime = { yml: 'application/yaml', json: 'application/json', toml: 'application/toml', zip: 'application/zip' };
+export { configFormats };
+export type { ConfigFormat };
+export const configMime = {
+  yml: 'application/yaml', json: 'application/json', toml: 'application/toml',
+  toon: 'text/toon', kdl: 'application/kdl', zip: 'application/zip',
+};
 const nullPathsKey = '_builder_nulls';
 
 export function configExtension(name: string): ConfigFormat | 'zip' {
   const extension = name.split('.').at(-1)?.toLowerCase();
   if (extension === 'yaml') return 'yml';
-  if (extension === 'zip' || extension === 'json' || extension === 'toml' || extension === 'yml') return extension;
-  throw new Error('Поддерживаются файлы .yml, .yaml, .json, .toml и .zip.');
+  if (extension === 'zip') return 'zip';
+  const format = configFormats.find((value) => value === extension);
+  if (format) return format;
+  throw new Error(`Поддерживаются файлы ${configFileExtensions.map((value) => `.${value}`).join(', ')}.`);
 }
 
 function restoreTomlNulls(value: Record<string, unknown>) {
@@ -52,23 +61,39 @@ function prepareToml(config: Config) {
   return paths.length ? { [nullPathsKey]: paths, ...normalized } : normalized;
 }
 
+function parseValue(source: string, format: ConfigFormat): unknown {
+  switch (format) {
+    case 'json': return JSON.parse(source);
+    case 'toon': return decodeToon(source);
+    case 'kdl': return parseKdl(source);
+    case 'toml':
+      return JSON.parse(JSON.stringify(restoreTomlNulls(parseToml(source)), (_key, item: unknown) =>
+        item instanceof TomlDate ? item.toISOString() : item));
+    case 'yml': {
+      const document = parseDocument(source, { version: '1.2', schema: 'core' });
+      if (document.errors.length) throw new Error(document.errors[0]?.message);
+      return document.toJS({ maxAliasCount: 0 });
+    }
+  }
+}
+
 export function parseConfig(source: string, format: ConfigFormat = 'yml'): Config {
   if (Buffer.byteLength(source) > fileLimit) throw new Error('Конфигурация превышает 8 МиБ.');
-  if (format === 'json') return validateConfigValue(JSON.parse(source));
-  if (format === 'toml') {
-    const value = restoreTomlNulls(parseToml(source));
-    return validateConfigValue(JSON.parse(JSON.stringify(value, (_key, item: unknown) =>
-      item instanceof TomlDate ? item.toISOString() : item)));
+  return validateConfigValue(parseValue(source, format));
+}
+
+function serializeValue(config: Config, format: ConfigFormat, compact: boolean): string {
+  switch (format) {
+    case 'json': return JSON.stringify(config, null, compact ? undefined : 2);
+    case 'toml': return stringifyToml(prepareToml(config));
+    case 'toon': return encodeToon(JSON.parse(JSON.stringify(config)));
+    case 'kdl': return stringifyKdl(config, { indentation: compact ? 0 : 2 });
+    case 'yml': return stringify(config, { lineWidth: 0, collectionStyle: compact ? 'flow' : 'any', flowCollectionPadding: !compact });
   }
-  const document = parseDocument(source, { version: '1.2', schema: 'core' });
-  if (document.errors.length) throw new Error(document.errors[0]?.message);
-  return validateConfigValue(document.toJS({ maxAliasCount: 0 }));
 }
 
 export function serializeConfig(config: Config, format: ConfigFormat = 'yml', compact = false): Buffer {
-  const content = format === 'json' ? JSON.stringify(config, null, compact ? undefined : 2)
-    : format === 'toml' ? stringifyToml(prepareToml(config))
-      : stringify(config, { lineWidth: 0, collectionStyle: compact ? 'flow' : 'any', flowCollectionPadding: !compact });
+  const content = serializeValue(config, format, compact);
   const result = Buffer.from(content);
   if (result.length > fileLimit) throw new Error('Экспорт превышает 8 МиБ. Исключите медиа или выберите компактный формат.');
   return result;
