@@ -1,6 +1,8 @@
+export type ManualStage = { status: 'manual'; detail: string };
+
 export type ApplyStage = {
   label: string;
-  status: 'pending' | 'running' | 'done' | 'skipped' | 'failed';
+  status: 'pending' | 'running' | 'done' | 'skipped' | 'manual' | 'failed';
   detail?: string;
 };
 
@@ -24,13 +26,14 @@ export class ApplyProgress {
     }
   }
 
-  async run<T>(label: string, operation: () => T | Promise<T>, skipped?: (result: T) => string | undefined): Promise<T> {
+  async run<T>(label: string, operation: () => T | Promise<T>, outcome?: (result: T) => string | ManualStage | undefined): Promise<T> {
     this.#stages.set(label, { label, status: 'running' });
     await this.onStart?.(this.stages);
     try {
       const result = await operation();
-      const detail = skipped?.(result);
-      this.#stages.set(label, { label, status: detail ? 'skipped' : 'done', detail });
+      const report = outcome?.(result);
+      this.#stages.set(label, typeof report === 'object' ? { label, ...report }
+        : { label, status: report ? 'skipped' : 'done', detail: report });
       return result;
     } catch (error) {
       this.#stages.set(label, { label, status: 'failed' });

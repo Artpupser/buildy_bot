@@ -1,4 +1,4 @@
-import { Group, Image, Paper, Stack } from '@mantine/core';
+import { Image, Paper, Stack } from '@mantine/core';
 import { useMemo } from 'react';
 import { splitPostMedia } from '../../../../src/modules/resources/webhooks/post-layout';
 import { tenorGifUrl } from '../../../../src/shared/utils/media-sources';
@@ -11,7 +11,7 @@ import { imageData } from './emoji-media';
 const audioData = /^data:audio\/(?:mpeg|ogg|wav|x-wav);base64,[A-Za-z0-9+/]+={0,2}$/;
 
 export function DiscordPreview({ text, root, post }: { text: string; root?: ConfigObject; post?: ConfigObject }) {
-  const html = useMemo(() => renderDiscordMarkdown(text, record(root?.emojis)), [root?.emojis, text]);
+  const html = useMemo(() => renderDiscordMarkdown(text, record(root?.emojis), record(root?.channels)), [root?.emojis, root?.channels, text]);
   const media = (Array.isArray(post?.media) ? post.media : []).flatMap((key) => {
     const item = record(record(root?.['static-media'])[String(key)]);
     const { data, tenor } = record(item.source);
@@ -26,17 +26,14 @@ export function DiscordPreview({ text, root, post }: { text: string; root?: Conf
     if (url) media.push({ src: url.href, alt: 'GIF из Tenor', isImage: true });
   }
   const position = post?.['image-placement'];
-  const { above, thumbnail, below } = splitPostMedia(media, position === 'above' || position === 'thumbnail' ? position : undefined,
+  const { above, below } = splitPostMedia(media, position === 'above' || position === 'thumbnail' ? position : undefined,
     (item) => item.isImage);
   return <Paper p="sm" className="discord-message"><Stack gap="xs">
-    {above.map(({ src, alt }) => <Image key={src} src={src} alt={alt} maw={420} />)}
-    <Group justify="space-between" align="start" wrap="nowrap">
-      {/* biome-ignore lint/security/noDangerouslySetInnerHtml: Markdown raw HTML is disabled and the custom renderer validates media sources and escapes labels. */}
-      <div dangerouslySetInnerHTML={{ __html: html }} />
-      {thumbnail && <Image src={thumbnail.src} alt={thumbnail.alt} w={80} h={80} fit="contain" />}
-    </Group>
+    {above.map(({ src, alt }) => <Image key={src} src={src} alt={alt} w="100%" h="auto" loading="lazy" />)}
+    {/* biome-ignore lint/security/noDangerouslySetInnerHtml: Markdown raw HTML is disabled and the custom renderer validates media sources and escapes labels. */}
+    <div dangerouslySetInnerHTML={{ __html: html }} />
     {below.map(({ src, alt, isImage }) => isImage
-      ? <Image key={src} src={src} alt={alt} maw={420} />
+      ? <Image key={src} src={src} alt={alt} w="100%" h="auto" loading="lazy" />
       : <div key={src}>
         {/* biome-ignore lint/a11y/useMediaCaption: Configuration assets provide a title and no caption track for browser playback. */}
         <audio aria-label={alt} controls src={src} />

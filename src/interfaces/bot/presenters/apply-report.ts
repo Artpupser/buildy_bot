@@ -6,6 +6,7 @@ import type { CommandContext } from '../types.js';
 const statusText = {
   done: '✅ Выполнено',
   skipped: '⚠️ Пропущено',
+  manual: 'ℹ️ Настроить вручную',
   failed: '❌ Ошибка',
   pending: '⏭️ Не запущено',
   running: '⏳ Выполняется',

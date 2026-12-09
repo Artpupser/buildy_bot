@@ -7,6 +7,7 @@ export type Schema = {
   title?: string;
   deprecated?: boolean;
   'x-editor-inline-emoji'?: boolean;
+  'x-editor-post-channel-links'?: boolean;
   'x-editor-color'?: boolean;
   'x-editor-group'?: string;
   'x-editor-permissions'?: boolean;

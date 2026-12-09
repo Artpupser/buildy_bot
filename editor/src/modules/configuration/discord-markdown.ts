@@ -1,4 +1,5 @@
 import MarkdownIt from 'markdown-it';
+import { channelMentionPattern, createPostChannelLookup, postChannelPattern } from '../../../../src/modules/resources/channels/post-channel-references';
 import { discordEmojiPattern, serverEmojiPattern } from '../../../../src/modules/resources/emojis/inline-emoji';
 import { emojiImageSource } from './emoji-media';
 import { record } from './schema';
@@ -45,6 +46,27 @@ function delimiter(marker: string, type: string, tag: string): Parameters<typeof
 
 markdown.inline.ruler.before('emphasis', 'discord_underline', delimiter('__', 'underline', 'u'));
 markdown.inline.ruler.before('emphasis', 'discord_spoiler', delimiter('||', 'spoiler', 'span'));
+markdown.inline.ruler.before('autolink', 'discord_channel', (state, silent) => {
+  const text = state.src.slice(state.pos, state.posMax);
+  const reference = postChannelPattern.exec(text);
+  const mention = channelMentionPattern.exec(text);
+  const token = reference ?? mention;
+  if (!token) return false;
+  const lookup = state.env.channels as ReturnType<typeof createPostChannelLookup> | undefined;
+  const candidates = reference && lookup?.matches(reference[1].trim());
+  const channel = candidates ? (candidates.length === 1 ? candidates[0] : undefined)
+    : mention && lookup?.id(mention[1]);
+  if (channel && !silent) {
+    const open = state.push('discord_channel_open', 'span', 1);
+    open.attrSet('class', 'discord-channel-link');
+    state.push('text', '', 0).content = `#${channel.name}`;
+    state.push('discord_channel_close', 'span', -1);
+  }
+  if (!channel) return false;
+  state.pos += token[0].length;
+  return true;
+});
+
 markdown.inline.ruler.before('autolink', 'discord_emoji', (state, silent) => {
   const text = state.src.slice(state.pos, state.posMax);
   const server = serverEmojiPattern.exec(text);
@@ -86,6 +108,11 @@ markdown.block.ruler.before('blockquote', 'discord_blocks', (state, start, end, 
   return true;
 }, { alt: ['paragraph', 'reference', 'blockquote', 'list'] });
 
-export function renderDiscordMarkdown(text: string, emojis: ConfigObject) {
-  return markdown.render(text.slice(0, 20_000), { emojis });
+export function renderDiscordMarkdown(text: string, emojis: ConfigObject, channels: ConfigObject = {}) {
+  const index = createPostChannelLookup(Object.entries(channels).map(([key, spec]) => {
+    const { name, id, tag } = record(spec);
+    return { key, name: typeof name === 'string' ? name : key, id: typeof id === 'string' ? id : undefined,
+      tag: typeof tag === 'string' ? tag : undefined };
+  }));
+  return markdown.render(text.slice(0, 20_000), { emojis, channels: index });
 }

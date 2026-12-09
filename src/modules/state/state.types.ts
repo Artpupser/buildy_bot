@@ -15,4 +15,5 @@ export interface GuildState {
   mediaIndex?: Record<string, string[]>;
   webhookAvatars?: Record<string, { source: string; discord: string | null }>;
   replacements: Record<string, string>;
+  channelAliases?: Record<string, string>;
 }

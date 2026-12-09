@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { RESTJSONErrorCodes, Routes } from 'discord.js';
-import type { APIEmbed, APIMessage, Guild } from 'discord.js';
+import type { APIMessage, Guild } from 'discord.js';
 import { fileLimit } from '../../../shared/constants/limits.js';
 import type { Config } from '../../configuration/schemas/config.schema.js';
 import { hasDiscordErrorCode } from '../../../infrastructure/discord/adapters/discord-permissions.js';
@@ -27,13 +27,16 @@ async function loadAsset(source: NonNullable<Config['static-media']>[string]['so
   return { bytes, mime: 'image/gif' };
 }
 
-export async function uploadStaticMedia(guild: Guild, config: Config, ledger: Ledger): Promise<Map<string, APIEmbed>> {
-  const embeds = new Map<string, APIEmbed>();
-  if (!config['static-media'] || !Object.keys(config['static-media']).length) return embeds;
+export type PostMedia = { kind: 'image' | 'audio'; name: string; url: string };
+
+export async function uploadStaticMedia(guild: Guild, config: Config, ledger: Ledger): Promise<Map<string, PostMedia>> {
+  const assets = new Map<string, PostMedia>();
+  if (!config['static-media'] || !Object.keys(config['static-media']).length) return assets;
   const ref = config['system-channels']?.['static-media'];
   if (!ref) throw new Error('Для медиатеки нужен системный канал.');
   const channel = channelId(config, ledger, ref);
-  const saved = ledger.data.media ??= {};
+  ledger.data.media ??= {};
+  const saved = ledger.data.media;
   const resolved = new Map<string, APIMessage>();
   const rest = guild.client.rest;
   for (const [key, spec] of Object.entries(config['static-media'])) {
@@ -65,11 +68,11 @@ export async function uploadStaticMedia(guild: Guild, config: Config, ledger: Le
     if (!attachment) throw new Error(`Вложение «${key}» недоступно.`);
     const url = new URL(attachment.url);
     url.search = '';
-    embeds.set(key, isImage
-      ? { title: spec.name, image: { url: url.href } }
-      : { title: spec.name, url: `https://discord.com/channels/${guild.id}/${channel}/${message.id}` });
+    assets.set(key, isImage
+      ? { kind: 'image', name: spec.name, url: url.href }
+      : { kind: 'audio', name: spec.name, url: `https://discord.com/channels/${guild.id}/${channel}/${message.id}` });
   }
-  return embeds;
+  return assets;
 }
 
 export async function publishMediaIndex(guild: Guild, config: Config, ledger: Ledger) {
@@ -85,8 +88,10 @@ export async function publishMediaIndex(guild: Guild, config: Config, ledger: Le
       if (firstMessage) links.push(`- [${channelKey} / ${key}](https://discord.com/channels/${guild.id}/${target}/${firstMessage})`);
     }
   }
-  const slots = (ledger.data.mediaIndex ??= {})[channel] ??= [];
-  const messages = links.length ? splitMessage('# Статические посты\n' + links.join('\n')) : [];
+  ledger.data.mediaIndex ??= {};
+  ledger.data.mediaIndex[channel] ??= [];
+  const slots = ledger.data.mediaIndex[channel];
+  const messages = links.length ? splitMessage(`# Статические посты\n${links.join('\n')}`) : [];
   const rest = guild.client.rest;
   for (const [index, content] of messages.entries()) {
     const id = slots[index];

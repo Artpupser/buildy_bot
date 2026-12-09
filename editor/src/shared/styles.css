@@ -82,3 +82,11 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.discord-message .discord-channel-link {
+  border-radius: var(--mantine-radius-xs);
+  padding-inline: 0.2em;
+  color: var(--mantine-color-indigo-2);
+  background: var(--mantine-color-indigo-light);
+  font-weight: 500;
+}

@@ -27,6 +27,7 @@ export class Ledger {
     for (const kind of ['roles', 'channels', 'webhooks', 'automod'] as const) delete this.data.bindings[kind];
     this.data.posts = {};
     this.data.replacements = {};
+    delete this.data.channelAliases;
     delete this.data.media;
     delete this.data.mediaIndex;
     delete this.data.webhookAvatars;
@@ -64,11 +65,15 @@ export class Ledger {
     if (!plan.length && !desired) return;
     const bindings = { ...this.data.bindings, channels: { ...this.data.bindings.channels }, roles: { ...this.data.bindings.roles } };
     const posts = { ...this.data.posts };
+    const aliases = { ...this.data.channelAliases };
     for (const { kind, key, id } of plan) {
       const previous = this.key(kind, id);
       if (previous && previous !== key) {
         delete bindings[kind][previous];
         if (kind === 'channels') {
+          for (const [source, target] of Object.entries(aliases)) {
+            if (target === previous) aliases[source] = key;
+          }
           for (const [postKey, post] of Object.entries(posts)) {
             if (!postKey.startsWith(previous + '/')) continue;
             const target = key + postKey.slice(previous.length);
@@ -82,6 +87,7 @@ export class Ledger {
     }
     this.data.bindings = bindings;
     this.data.posts = posts;
+    if (Object.keys(aliases).length) this.data.channelAliases = aliases;
     if (desired) this.data.desired = desired;
     await this.save();
   }
@@ -89,7 +95,10 @@ export class Ledger {
   async bind(kind: BindingKind, key: string, id: string, previousChannel?: string) {
     if (this.id(kind, key) === id && !previousChannel) return;
     (this.data.bindings[kind] ??= {})[key] = id;
-    if (previousChannel) this.data.replacements[previousChannel] = key;
+    if (previousChannel) {
+      this.data.replacements[previousChannel] = key;
+      (this.data.channelAliases ??= {})[previousChannel] = key;
+    }
     await this.save();
   }
 }

@@ -1,12 +1,15 @@
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DiscordAPIError, GuildFeature, RESTJSONErrorCodes, Routes } from 'discord.js';
+import { Collection, ComponentType, DiscordAPIError, GuildFeature, MessageFlags, RESTJSONErrorCodes, Routes, WebhookType } from 'discord.js';
 import type { APIRole, Guild } from 'discord.js';
 import { zipSync } from 'fflate';
 import { expect, test, vi } from 'vitest';
 import { ApplyProgress } from '../src/core/types/apply-progress.js';
 import { Builder } from '../src/modules/builder/builder.service.js';
+import { renderDiscordMarkdown } from '../editor/src/modules/configuration/discord-markdown';
+import { createPostChannelLookup, rewritePostChannels } from '../src/modules/resources/channels/post-channel-references.js';
+import { publishStatic } from '../src/modules/resources/webhooks/post.resource.js';
 import { inspectCarlBot } from '../src/modules/resources/features/carl-bot.js';
 import { packConfig, unpackConfig } from '../src/modules/configuration/config.archive.js';
 import { configFormats, parseConfig, serializeConfig } from '../src/modules/configuration/config.parser.js';
@@ -301,6 +304,90 @@ test('migration preflight validates types and preserves tracked post IDs on a ne
   expect(planMigrations('423456789012345678', config, clean, snapshot)).toEqual([]);
 });
 
+test('post references resolve by name or tag and respect Markdown code and message links', () => {
+  const alternate = '423456789012345678';
+  const originId = '523456789012345678';
+  const lookup = createPostChannelLookup([
+    { key: 'roles', name: '🎭・Роли', id: channelId, tag: 'roles' },
+    { key: 'news', name: 'Новости', id: alternate },
+  ]);
+  const oldLink = `https://discord.com/channels/${guildId}/${originId}`;
+  const input = [
+    '{{channel:🎭・роли}} {{channel:@roles}} #новости', `<#${originId}> [Роли](${oldLink})`,
+    '`{{channel:missing}}`', `[Сообщение](${oldLink}/${roleId})`,
+  ].join('\n');
+  expect(rewritePostChannels(input, lookup, new Map([[originId, channelId]]), guildId)).toBe([
+    `<#${channelId}> <#${channelId}> <#${alternate}>`,
+    `<#${channelId}> [Роли](https://discord.com/channels/${guildId}/${channelId})`,
+    '`{{channel:missing}}`', `[Сообщение](${oldLink}/${roleId})`,
+  ].join('\n'));
+  expect(() => rewritePostChannels('{{channel:общий}}', createPostChannelLookup([
+    { key: 'a', name: 'общий', id: channelId }, { key: 'b', name: 'общий', id: alternate },
+  ]), new Map(), guildId)).toThrow('несколько совпадений');
+  expect(renderDiscordMarkdown(`{{channel:news}} <#${alternate}>`, {}, {
+    news: { name: 'Новости', id: alternate },
+  })).toContain('<span class="discord-channel-link">#Новости</span>');
+});
+
+test('tracked posts move to large galleries in place and use live channel IDs', async () => {
+  const author = '423456789012345678';
+  const hookId = '523456789012345678';
+  const postId = '623456789012345678';
+  const old = '723456789012345678';
+  const gif = 'https://media.tenor.com/abc123/example.gif';
+  const config = materializeConfig(parseConfig(`version: 1
+channels:
+  news:
+    name: Новости
+    type: text
+    static:
+      welcome:
+        webhook: posts
+        content: {text: 'Смотрите {{channel:Роли}} и <#${old}>'}
+        gifs: [${gif}]
+        image-placement: thumbnail
+  roles:
+    name: Роли
+    type: text
+webhooks:
+  posts: {name: Builder posts, channel: news}
+`));
+  const ledger = new Ledger({
+    version: 1, bindings: { channels: { news: channelId, roles: roleId }, webhooks: { posts: hookId } },
+    posts: { 'news/welcome': { webhook: hookId, messages: [postId] } },
+    channelAliases: { [old]: 'roles' }, replacements: {},
+  }, async () => {});
+  const components = [
+    { type: ComponentType.MediaGallery, items: [{ media: { url: gif }, description: 'GIF из Tenor' }] },
+    { type: ComponentType.TextDisplay, content: `Смотрите <#${roleId}> и <#${roleId}>` },
+  ];
+  let migrated = false;
+  const patch = vi.fn(async () => { migrated = true; });
+  const hook = {
+    id: hookId, token: 'test-token', type: WebhookType.Incoming, owner: { id: author },
+    name: 'Builder posts', channelId, client: { rest: { patch } },
+    fetchMessage: async () => ({ flags: { has: () => migrated }, components: components.map((item) => ({ toJSON: () => item })) }),
+    editMessage: vi.fn(), send: vi.fn(), deleteMessage: vi.fn(),
+  };
+  const guild = { id: guildId, client: { user: { id: author } },
+    fetchWebhooks: async () => new Collection([[hookId, hook]]) } as unknown as Guild;
+  const channels = [
+    { id: channelId, name: 'Новости', type: 0, position: 0 },
+    { id: roleId, name: 'Роли', type: 0, position: 1 },
+  ];
+  await publishStatic(guild, config, ledger, (text) => text, channels);
+  await publishStatic(guild, config, ledger, (text) => text, channels);
+  expect(patch).toHaveBeenCalledExactlyOnceWith(Routes.webhookMessage(hookId, hook.token, postId), {
+    auth: false, query: new URLSearchParams({ with_components: 'true' }),
+    body: {
+      content: null, embeds: null, flags: MessageFlags.IsComponentsV2, components, allowed_mentions: { parse: [] },
+    },
+  });
+  expect(hook.send).not.toHaveBeenCalled();
+  expect(hook.editMessage).not.toHaveBeenCalled();
+  expect(hook.deleteMessage).not.toHaveBeenCalled();
+});
+
 test('Carl-bot checks only its guild member and supplies a manual dashboard handoff', async () => {
   const config = parseConfig(source);
   config['carl-bot'] = {
@@ -320,9 +407,16 @@ test('Carl-bot checks only its guild member and supplies a manual dashboard hand
   expect(await inspectCarlBot(guild, config, ledger)).toContain('не установлен');
   installed = true;
   const result = await inspectCarlBot(guild, config, ledger);
-  expect(result).toContain(`<#${channelId}>`);
-  expect(result).toContain(`<@&${roleId}>`);
-  expect(result).toContain(`https://carl.gg/dashboard/${guildId}`);
+  expect(result).toMatchObject({ status: 'manual' });
+  if (typeof result !== 'object') throw new Error('Expected manual handoff');
+  expect(result.detail).toContain(`<#${channelId}>`);
+  expect(result.detail).toContain(`<@&${roleId}>`);
+  expect(result.detail).toContain('/autorole add');
+  expect(result.detail).toContain('/greetings welcome_channel');
+  expect(result.detail).toContain(`https://carl.gg/dashboard/${guildId}`);
+  const progress = new ApplyProgress();
+  await progress.run('Carl-bot', () => result, (outcome) => outcome);
+  expect(progress.stages).toEqual([{ label: 'Carl-bot', status: 'manual', detail: result.detail }]);
 });
 
 test('plan reads and validates the same migration without editing Discord or saving state', async () => {

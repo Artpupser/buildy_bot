@@ -51,6 +51,7 @@ async function removeReplacedChannels(guild: Guild, ledger: Ledger, recreate: bo
   let removed = 0;
   for (const [id, key] of pending) {
     if (await deleteGuildChannel(guild, id, `удаление заменённого канала ${key}`)) removed++;
+    (ledger.data.channelAliases ??= {})[id] = key;
     delete ledger.data.replacements[id];
     await ledger.save();
   }
@@ -100,7 +101,7 @@ export function createGuildReconciliation(guild: Guild, config: Config, ledger: 
   if (stickers && hasEntries(stickers)) append('stickers', 'Стикеры', () => applyStickers(guild, stickers, ledger));
   if (soundboard && hasEntries(soundboard)) append('soundboard', 'Звуковая панель', () => applySoundboard(guild, soundboard, ledger));
   for (const [index, stage] of community.entries()) append(`community-${index}`, stage.label, stage.run);
-  if (posts) append('posts', labels.posts, () => publishStatic(guild, config, ledger, renderEmoji));
+  if (posts) append('posts', labels.posts, () => publishStatic(guild, config, ledger, renderEmoji, snapshot.channels));
   if (replacements) append('replacements', labels.replacements, async () => {
     removed = await removeReplacedChannels(guild, ledger, recreate);
   });

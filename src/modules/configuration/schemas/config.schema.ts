@@ -59,13 +59,13 @@ export const markdownFileName = /^[^/\\\p{Cc}]{1,124}\.md$/iu;
 const staticPost = z.strictObject({
   webhook: key.describe('Ключ входящего вебхука из webhooks. Он должен указывать на этот же канал.').meta({ 'x-editor-ref': 'webhooks' }),
   content: z.union([
-    z.strictObject({ text: z.string().max(200_000).describe('Текст публикации. Поддерживается Markdown Discord, Unicode, разметка пользовательских эмодзи Discord и {{emoji:ключ}} для ссылки на эмодзи из emojis. До 200 000 символов.').meta({ 'x-editor-inline-emoji': true }) }).meta({ title: 'Текст в конфиге' }),
+    z.strictObject({ text: z.string().max(200_000).describe('Текст публикации. Поддерживается Markdown Discord, Unicode, разметка пользовательских эмодзи Discord и {{emoji:ключ}} для ссылки на эмодзи из emojis. Для канала используйте {{channel:ключ}}, {{channel:@тег}} или {{channel:название}}. Однозначный #название также превращается в ссылку. До 200 000 символов.').meta({ 'x-editor-inline-emoji': true, 'x-editor-post-channel-links': true }) }).meta({ title: 'Текст в конфиге' }),
     z.strictObject({ markdown: z.string().regex(markdownFileName).describe('Точное имя вложенного файла .md. Прикрепите его при вызове /builder apply.') }).meta({ title: 'Markdown-файл' }),
   ]).describe('Источник публикации. Укажите текст или Markdown-файл. Пустой текст допустим для публикации с медиа.'),
   media: z.array(key.meta({ 'x-editor-ref': 'static-media' })).max(10).optional().describe('Ключи вложений из static-media. Изображения показываются в посте, ссылки на звуки ведут в системный канал.'),
   gifs: z.array(tenorGif).max(10).optional().describe('Прямые GIF-ссылки Tenor для показа без загрузки в медиатеку. Суммарно в посте поддерживается до 10 медиа.'),
-  'image-placement': z.enum(imagePlacements).optional().describe('Расположение изображений в публикации. below показывает изображения под текстом. above отправляет изображения отдельным сообщением перед текстом. thumbnail показывает первое изображение рядом с текстом, остальные ниже. По умолчанию below.').meta({
-    'x-editor-labels': { below: 'Под текстом', above: 'Перед текстом', thumbnail: 'Миниатюра справа' },
+  'image-placement': z.enum(imagePlacements).optional().describe('Расположение полноразмерных изображений. По умолчанию above показывает их над текстом. below показывает изображения под текстом. Старое значение thumbnail работает как above.').meta({
+    'x-editor-labels': { below: 'Под текстом', above: 'Перед текстом', thumbnail: 'Над текстом (совместимость)' },
   }),
 });
 const channel = z.strictObject({
@@ -229,7 +229,7 @@ const carlBot = z.strictObject({
     message: z.string().trim().min(1).max(2000).describe('Текст приветствия на TagScript для переноса в панель Carl-bot.'),
     embed: carlEmbed.optional(),
   }).optional().describe('Настройки приветствия для ручного переноса в Carl-bot.'),
-}).describe('Проверка наличия Carl-bot и подготовка настроек для его официальной панели. При отсутствии бота этап пропускается.');
+}).describe('Проверка наличия Carl-bot и подготовка настроек для панели или команд администратора. При отсутствии бота этап пропускается.');
 
 export const configSchema = z.strictObject({
   version: z.literal(1).describe('Версия формата конфигурации. Поддерживается 1.'),

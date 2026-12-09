@@ -76,12 +76,15 @@ export function SchemaField(props: Props) {
     selection.current = [selectionStart ?? value.length, selectionEnd ?? value.length];
   }
 
-  const emoji = emojiMode && <EmojiPicker emojis={root.emojis} label={label} mode={emojiMode} choose={(value) => {
+  function insertText(value: string) {
     const [start, end] = selection.current;
-    set(emojiMode === 'reference' ? value : text.slice(0, start) + value + text.slice(end));
+    set(text.slice(0, start) + value + text.slice(end));
     selection.current = [start + value.length, start + value.length];
     requestAnimationFrame(() => { textInput.current?.focus(); textInput.current?.setSelectionRange(...selection.current); });
-  }} />;
+  }
+
+  const emoji = emojiMode && <EmojiPicker emojis={root.emojis} label={label} mode={emojiMode} choose={emojiMode === 'reference' ? set : insertText} />;
+  const channelLinks = source['x-editor-post-channel-links'] && referenceChoices({ 'x-editor-ref': 'channels-and-tags' }, root);
   let input: ReactNode;
   if (source['x-editor-permissions']) {
     const groups = [{ id: 'all', title: 'Все права' }, ...(source['x-editor-permission-groups'] ?? [])];
@@ -162,6 +165,8 @@ export function SchemaField(props: Props) {
         }} />}
       {input}
       {value !== null && emoji}
+      {channelLinks && channelLinks.length > 0 && <Select label="Вставить ссылку на канал" searchable
+        data={channelLinks} value={null} onChange={(ref) => { if (ref) insertText(`{{channel:${ref}}}`); }} />}
       {path.at(-2) === 'static' && <DiscordPreview text={String(record(object.content).text ?? '')} root={root} post={object} />}
       {description && <Text size="xs" c="dimmed">{description}</Text>}
       <Group gap="xs">
