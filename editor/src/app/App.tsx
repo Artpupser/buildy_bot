@@ -10,10 +10,11 @@ import {
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { isMap, parseDocument } from 'yaml';
 import type { Draft, Format, Mode, Models, Sections } from '../core/types';
-import { loadLegacyEditor } from '../interfaces/legacy';
+import { listSections } from '../modules/configuration/sections';
+import { startValue } from '../modules/configuration/schema';
+import { ResourceEditor } from '../modules/configuration/ResourceEditor';
 import { convertConfig, fetchSchema, validateSource } from '../infrastructure/api';
 import { Dialogs } from '../modules/workspace/Dialogs';
-import { LegacyForm } from '../modules/workspace/LegacyForm';
 import { blankDraft, useDraft } from '../modules/workspace/useDraft';
 
 const CarlEditor = lazy(async () => ({ default: (await import('../modules/carl-bot/CarlEditor')).CarlEditor }));
@@ -43,7 +44,7 @@ export function App() {
 
   useEffect(() => {
     const controller = new AbortController();
-    void Promise.all([fetchSchema(controller.signal), loadLegacyEditor()]).then(([spec, { listSections }]) => {
+    void fetchSchema(controller.signal).then((spec) => {
       if (controller.signal.aborted) return;
       const next = spec.components.schemas;
       setModels(next);
@@ -98,17 +99,14 @@ export function App() {
     }
   }
 
-  async function addSection(key: string) {
+  function addSection(key: string) {
     const schema = models?.Config?.properties?.[key];
     if (!models || !schema) return;
-    const current = revision.current;
     try {
       const doc = parseDocument(draft.yaml);
       if (doc.errors.length || !isMap(doc.contents)) throw new Error('Сначала исправьте YAML.');
       if (doc.has(key)) { report('Раздел уже есть в конфигурации'); return; }
-      const { starter } = await loadLegacyEditor();
-      if (current !== revision.current) return;
-      doc.set(key, starter(models, schema));
+      doc.set(key, startValue(models, schema));
       change({ ...draft, yaml: doc.toString({ lineWidth: 0 }) }, 'Раздел добавлен');
     } catch (error) {
       report(error instanceof Error ? error.message : 'Не удалось добавить раздел.', true);
@@ -200,11 +198,11 @@ export function App() {
             ? <Suspense fallback={<Loader aria-label="Загружаем Carl-bot" />}>
                 <CarlEditor yaml={draft.yaml} models={models} onChange={(yaml) => change({ ...draft, yaml })} onError={(message) => report(message, true)} />
               </Suspense>
-            : <LegacyForm yaml={draft.yaml} models={models} section={active} onNavigate={setActive}
+            : <ResourceEditor key={active} yaml={draft.yaml} models={models} section={active}
                 onChange={(yaml) => change({ ...draft, yaml })} onError={(message) => report(message, true)} />
           : <Stack>
             {models && <Select placeholder="Добавить раздел" aria-label="Добавить раздел" searchable value={null}
-              data={Object.keys(models.Config.properties ?? {}).filter((key) => key !== 'version')}
+              data={Object.keys(models.Config.properties ?? {}).filter((key) => !['version', 'migrations', 'origin'].includes(key))}
               onChange={(key) => { if (key) void addSection(key); }} />}
             <Textarea id="source" aria-label="Конфигурация YAML" className="builder-source" autosize minRows={22} maxRows={48}
               value={draft.yaml} spellCheck={false} onChange={(e) => change({ ...draft, yaml: e.currentTarget.value })} />

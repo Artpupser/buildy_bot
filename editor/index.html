@@ -9,37 +9,5 @@
 </head>
 <body>
   <div id="root"></div>
-  <dialog id="emoji-dialog" class="emoji-dialog" aria-labelledby="emoji-title" closedby="any">
-    <div class="emoji-dialog-header">
-      <div>
-        <h2 id="emoji-title">Эмодзи</h2>
-        <p id="emoji-target"></p>
-      </div>
-      <form method="dialog"><button type="submit">Закрыть</button></form>
-    </div>
-    <div id="emoji-tabs" class="emoji-tabs" role="group" aria-label="Виды эмодзи">
-      <button type="button" data-emoji-tab="unicode" aria-pressed="true">Unicode</button>
-      <button type="button" data-emoji-tab="server" aria-pressed="false">Сервер</button>
-      <button type="button" data-emoji-tab="code" aria-pressed="false">Код Discord</button>
-    </div>
-    <div id="emoji-browser">
-      <div class="emoji-filters">
-        <input id="emoji-search" type="search" aria-label="Поиск эмодзи" placeholder="Например, ракета, heart, 🇧🇷" maxlength="100">
-        <select id="emoji-category" aria-label="Категория эмодзи">
-          <option value="">Все категории</option>
-        </select>
-      </div>
-      <div class="emoji-results">
-        <div id="emoji-grid" class="emoji-grid" aria-label="Результаты поиска"></div>
-        <button id="emoji-more" type="button" hidden>Показать ещё</button>
-      </div>
-    </div>
-    <form id="emoji-code-form" class="emoji-code-form" hidden>
-      <label for="emoji-code">Код эмодзи Discord</label>
-      <input id="emoji-code" type="text" placeholder="&lt;a:emoji:123…&gt;" autocomplete="off" spellcheck="false" maxlength="56">
-      <button type="submit" class="primary">Вставить</button>
-    </form>
-    <p id="emoji-status" role="status"></p>
-  </dialog>
 </body>
 </html>

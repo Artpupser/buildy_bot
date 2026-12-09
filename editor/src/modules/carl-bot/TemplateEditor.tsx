@@ -2,7 +2,7 @@ import { Badge, Button, CopyButton, Group, Paper, SimpleGrid, Stack, Text, Texta
 import { IconCopy, IconEye } from '@tabler/icons-react';
 import { useDebouncedValue } from '@mantine/hooks';
 import { useEffect, useRef, useState } from 'react';
-import { loadLegacyEditor } from '../../interfaces/legacy';
+import { DiscordPreview } from '../configuration/DiscordPreview';
 import { previewTemplate, snippets } from './tag-preview';
 import type { PreviewContext, TemplateEmbed } from './tag-preview';
 
@@ -12,8 +12,6 @@ export function TemplateEditor({ source, onChange, limit = 25_000, embed }: {
   source: string; onChange(value: string): void; limit?: number; embed?: TemplateEmbed;
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
-  const output = useRef<HTMLDivElement>(null);
-  const embedOutput = useRef<HTMLDivElement>(null);
   const [context, setContext] = useState(defaults);
   const [delayed] = useDebouncedValue(source, 220);
   const [result, setResult] = useState<Awaited<ReturnType<typeof previewTemplate>>>();
@@ -26,15 +24,6 @@ export function TemplateEditor({ source, onChange, limit = 25_000, embed }: {
     }).catch(() => { if (active) { setResult(undefined); setError('Предпросмотр превысил лимит обработки.'); } });
     return () => { active = false; };
   }, [delayed, context, embed]);
-
-  useEffect(() => {
-    let active = true;
-    void loadLegacyEditor().then(({ renderDiscordPreview }) => {
-      if (active && output.current) renderDiscordPreview(output.current, result?.text ?? '');
-      if (active && embedOutput.current && result?.embed.description) renderDiscordPreview(embedOutput.current, result.embed.description);
-    }).catch(() => { if (active) setError('Не удалось показать форматирование Discord.'); });
-    return () => { active = false; };
-  }, [result]);
 
   function insert(value: string) {
     const start = input.current?.selectionStart ?? source.length;
@@ -60,11 +49,11 @@ export function TemplateEditor({ source, onChange, limit = 25_000, embed }: {
         spellCheck={false} value={source} maxLength={limit} onChange={(e) => onChange(e.currentTarget.value)} />
       <Paper withBorder p="sm" className="carl-preview">
         <Group gap="xs" mb="xs"><IconEye size={16} /><Text size="sm" fw={600}>Предпросмотр</Text></Group>
-        <div className="discord-message" ref={output} />
+        <DiscordPreview text={result?.text ?? ''} />
         {result && (result.embed.title || result.embed.description) &&
           <Paper mt="xs" p="sm" style={{ borderInlineStart: `3px solid ${result.embed.color ?? 'var(--mantine-color-indigo-6)'}` }}>
             {result.embed.title && <Text fw={700}>{result.embed.title}</Text>}
-            <div ref={embedOutput} />
+            <DiscordPreview text={result.embed.description ?? ''} />
           </Paper>}
         {(error || source.length > 7000 || result?.errors) ?
           <Text c="yellow.4" size="xs">{error || (source.length > 7000 ? 'Показаны первые 7000 символов.' : 'Есть ошибки разбора TagScript.')}</Text> : null}

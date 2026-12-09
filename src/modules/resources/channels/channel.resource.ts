@@ -86,9 +86,9 @@ export async function applyChannels(guild: Guild, config: Config, ledger: Ledger
     const named = (channel: ChannelRow) => normalizedName(channel.name, entry.type) === name
       && (channel.parent_id ?? null) === parentId;
     const current = ledger.find('channels', key, candidates,
-      (channel) => channel.id, (channel) => channel.type === type && named(channel))
+      (channel) => channel.id, (channel) => channel.type === type && named(channel), entry.id)
       ?? ledger.find('channels', key, candidates, (channel) => channel.id,
-        (channel) => (channel.type === 4) === (type === 4) && named(channel));
+        (channel) => (channel.type === 4) === (type === 4) && named(channel), entry.id);
     const category = parentId ? channels.find((item) => item.id === parentId) : undefined;
     const base = current?.permission_overwrites ?? category?.permission_overwrites ?? [];
     const overwrites = channelOverwrites(guild.id, resolver, entry, ledger, base, managedRoles);
@@ -109,7 +109,7 @@ export async function applyChannels(guild: Guild, config: Config, ledger: Ledger
         [...(current.permission_overwrites ?? [])].sort((a, b) => a.id.localeCompare(b.id)), overwrites,
       ))
     );
-    if (changed && entry['on-change'] === 'recreate') {
+    if (changed && entry['on-change'] === 'recreate' && !entry.id) {
       if (!allowRecreate) throw new Error(`«${key}» требует пересоздания. Для удаления старого канала с сообщениями передайте recreate:true.`);
       if (protectedFields.includes(current.id)) throw new Error(`На канал «${key}» ссылаются настройки сервера. Укажите эти ссылки в секции guild.`);
       if (current.type === 4) throw new Error(`Категорию «${key}» нельзя удалить пересозданием канала.`);

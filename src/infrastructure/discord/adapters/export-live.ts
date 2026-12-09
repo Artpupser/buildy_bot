@@ -50,7 +50,7 @@ export async function exportLive(guild: Guild, ledger: Ledger, media: boolean): 
     if (role.id === guild.id || role.managed) continue;
     const key = ledger.key('roles', role.id) ?? `role-${role.id}`;
     roleKeys.set(role.id, key);
-    roles[key] = { name: role.name, position: index, permissions: permissionsFromMasks(role.permissions),
+    roles[key] = { id: role.id, name: role.name, position: index, permissions: permissionsFromMasks(role.permissions),
       color: roleColor(role.colors?.primary_color ?? role.color), hoist: role.hoist, mentionable: role.mentionable,
       icon: role.icon ? await asset(`/role-icons/${role.id}/${role.icon}.png`, 'image/png') : undefined };
   }
@@ -94,7 +94,7 @@ export async function exportLive(guild: Guild, ledger: Ledger, media: boolean): 
       return emoji ? discordEmojiCode(emoji) : '';
     });
     channels[key] = {
-      name: item.name, type, position: item.position, parent: item.parent_id ? channelKeys.get(item.parent_id) : undefined,
+      id: item.id, name: item.name, type, position: item.position, parent: item.parent_id ? channelKeys.get(item.parent_id) : undefined,
       topic: supportsChannelType(webhookChannelTypes, type) ? renderedTopic === liveTopic ? savedTopic : liveTopic : undefined,
       nsfw: item.nsfw,
       slowmode: supportsChannelType(slowmodeChannelTypes, type) ? item.rate_limit_per_user : undefined,
@@ -220,11 +220,6 @@ export async function exportLive(guild: Guild, ledger: Ledger, media: boolean): 
     everyone: everyone ? { permissions: permissionsFromMasks(everyone.permissions) } : undefined,
     roles, channels, webhooks, 'system-channels': library ? { 'static-media': library } : undefined, 'static-media': staticMedia, automod, emojis: emojiConfig, stickers: stickerConfig, soundboard: soundConfig,
     widget: { enabled: widget.enabled, channel: widget.channel_id ? channelKeys.get(widget.channel_id) ?? null : null },
-  };
-  config.origin = {
-    guild: guild.id,
-    channels: Object.fromEntries([...channelKeys].map(([id, key]) => [key, id])),
-    roles: Object.fromEntries([...roleKeys].filter(([, key]) => key !== '@everyone').map(([id, key]) => [key, id])),
   };
   const incident = live.incidents_data;
   if (incident) {

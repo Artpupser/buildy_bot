@@ -52,7 +52,7 @@ export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, r
   const rest = guild.client.rest;
   const route = Routes.guildRoles(guild.id);
   const resolver = createRoleResolver(config['virtual-roles']);
-  const desired = Object.entries(config.roles ?? {}).map(([key, spec]) => [key, resolver.merge(spec)] as const)
+  const desired = Object.entries(config.roles ?? {}).map(([key, spec]) => [key, { ...resolver.merge(spec), id: spec.id }] as const)
     .sort(([, left], [, right]) => (right.position ?? 0) - (left.position ?? 0));
   const requested = new Map<string, { key: string; position: number }>();
   let created = false;
@@ -69,7 +69,7 @@ export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, r
   }
   for (const [key, entry] of desired) {
     const current = ledger.find('roles', key, roles.filter((role) => !role.managed && role.id !== guild.id),
-      (role) => role.id, (role) => role.name === entry.name);
+      (role) => role.id, (role) => role.name === entry.name, entry.id);
     const icon = changedRoleIcon(entry.icon, current?.icon);
     if (icon && !features.includes(GuildFeature.RoleIcons)) {
       throw new Error(`Не удалось настроить значок роли «${key}»: Discord не включил возможность ROLE_ICONS на сервере.`);

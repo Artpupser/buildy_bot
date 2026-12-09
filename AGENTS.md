@@ -38,7 +38,7 @@ Follow `.codex/skills/testing-skill/SKILL.md`
 |------|---------|----------------|
 | Конфигурация | Общая схема, нормализация и проверка ссылок | `src/modules/configuration/` |
 | Форматы и архивы | Импорт и экспорт YAML, JSON, TOML и ZIP | `src/modules/configuration/config.parser.ts`, `src/modules/configuration/config.archive.ts` |
-| Миграция ресурсов | Проверка и перенос привязок каналов и ролей по Discord ID | `src/modules/configuration/migrations/guild-migrations.ts`, `src/modules/state/` |
+| Сопоставление ресурсов | Привязка каналов и ролей по Discord ID | `src/modules/configuration/migrations/guild-migrations.ts`, `src/modules/state/` |
 | Carl-bot | Каталог модулей, проверка приложения, черновики для панели и TagScript | `src/modules/resources/features/carl-bot.ts`, `src/modules/resources/features/carl-catalog.ts`, `editor/src/modules/carl-bot/` |
 | Локальная CLI | Проверка и преобразование конфигураций через Commander | `src/interfaces/cli/index.ts` |
 | Сборка сервера | Применение, отчёт по этапам, восстановление и очистка конфигурации сервера | `src/modules/builder/builder.service.ts`, `src/core/types/apply-progress.ts`, `src/modules/builder/use-cases/reset.ts` |
@@ -50,9 +50,9 @@ Follow `.codex/skills/testing-skill/SKILL.md`
 | Редактор и справочник | React и Mantine, HTTP, проверка конфигов и Scalar | `editor/src/`, `src/interfaces/web/` |
 | Роли и разрешения | Наследование для бота и редактора, преобразование разрешений в маски Discord | `src/modules/resources/roles/role-resolver.ts`, `src/modules/resources/permissions/permission-masks.ts` |
 | Типы каналов | Типы и доступные настройки для YAML, Discord и формы | `src/modules/resources/channels/` |
-| Перетаскивание и предпросмотр | Перестановка списков, дерево каналов и полный предпросмотр сервера | `editor/legacy/reorder.js`, `editor/legacy/preview-tree.js`, `editor/legacy/server-preview.js` |
-| Статический контент | Публикации, медиатека, расположение медиа и визуальный редактор постов | `src/modules/resources/webhooks/post.resource.ts`, `src/modules/resources/webhooks/static-media.ts`, `src/modules/resources/webhooks/post-layout.ts`, `editor/legacy/static-workspace.js` |
-| Эмодзи | Общий выбор эмодзи в редакторе и разрешение ссылок в форматируемом тексте | `editor/legacy/emoji-picker.js`, `src/modules/resources/emojis/inline-emoji.ts` |
-| Загрузка медиа | Оптимизация файлов по назначению при загрузке в редакторе | `src/infrastructure/filesystem/media-optimize.ts`, `editor/legacy/media-upload.js` |
+| Перетаскивание и предпросмотр | Перестановка списков, дерево каналов и полный предпросмотр сервера | `editor/src/modules/configuration/ResourceTree.tsx`, `editor/src/modules/configuration/ResourceEditor.tsx` |
+| Статический контент | Публикации, медиатека, расположение медиа и визуальный редактор постов | `src/modules/resources/webhooks/post.resource.ts`, `src/modules/resources/webhooks/static-media.ts`, `src/modules/resources/webhooks/post-layout.ts`, `editor/src/modules/configuration/DiscordPreview.tsx` |
+| Эмодзи | Общий выбор эмодзи в редакторе и разрешение ссылок в форматируемом тексте | `editor/src/modules/configuration/EmojiPicker.tsx`, `src/modules/resources/emojis/inline-emoji.ts` |
+| Загрузка медиа | Оптимизация файлов по назначению при загрузке в редакторе | `src/infrastructure/filesystem/media-optimize.ts`, `editor/src/modules/configuration/SchemaField.tsx` |
 | GIF Tenor | Поиск и импорт из публичных страниц Tenor | `src/infrastructure/http/tenor.ts` |
 | Черновик и промпт редактора | Временное сохранение YAML и подготовка промпта по текущей схеме | `editor/src/infrastructure/drafts.ts`, `editor/src/modules/workspace/ai-prompt.ts` |

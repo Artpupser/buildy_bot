@@ -1,7 +1,6 @@
-export const staticSections = { 'content-posts': 'posts', 'content-tenor': 'tenor', 'static-media': 'library', 'system-channels': 'system' };
-export const customSections = new Set(['server-preview', 'boost-1', 'boost-2', 'boost-3', 'carl-bot', 'discovery', 'migrations']);
+import type { Schema, Sections } from '../../core/types';
 
-export const groups = [
+export const groups: Sections = [
   ['Сервер', [
     ['guild', 'Профиль и настройки', 'server'], ['widget', 'Виджет', 'grid'],
     ['automod', 'Автомодерация', 'shield'], ['incidents', 'Инциденты', 'alert'],
@@ -26,20 +25,20 @@ export const groups = [
   ['Буст-функции', [
     ['boost-1', 'Уровень 1', 'layers'], ['boost-2', 'Уровень 2', 'layers'], ['boost-3', 'Уровень 3', 'layers'],
   ]],
-  ['Миграция', [['migrations', 'Каналы и роли', 'layers'], ['origin', 'Источник экспорта', 'server']]],
   ['Интеграция ботов', [['carl-bot', 'Carl-bot', 'link']]],
   ['Улучшения', [['discovery', 'Путешествия', 'server']]],
   ['Файл', [['version', 'Версия формата', 'code']]],
 ];
 
-export function listSections(properties) {
+export function listSections(properties: Record<string, Schema>): Sections {
   const sections = groups.flatMap(([, entries]) => entries);
   const known = new Set(sections.map(([id]) => id));
-  const extra = Object.keys(properties).filter((key) => !known.has(key));
+  const extra = Object.keys(properties).filter((key) => !known.has(key) && !['migrations', 'origin'].includes(key));
   return extra.length ? [...groups, ['Другие настройки', extra.map((key) => [key, key, 'grid'])]] : groups;
 }
 
-export const labels = {
+export const labels: Record<string, string> = {
+  id: 'Discord ID',
   name: 'Название', type: 'Тип', description: 'Описание', position: 'Позиция', color: 'Цвет',
   template: 'Виртуальная роль', permissions: 'Права', allow: 'Разрешить', deny: 'Запретить',
   hoist: 'Отдельная группа участников', mentionable: 'Можно упоминать', parent: 'Родительская категория',
@@ -65,46 +64,3 @@ export const labels = {
   invites_disabled_until: 'Приглашения отключены до', dms_disabled_until: 'Личные сообщения отключены до',
   image: 'Изображение', 'preview-id': 'ID для предпросмотра', tags: 'Ключевые слова', file: 'Файл', volume: 'Громкость',
 };
-
-export const enumLabels = {
-  text: 'Текстовый', voice: 'Голосовой', category: 'Категория', announcement: 'Объявления',
-  stage: 'Сцена', forum: 'Форум', media: 'Медиаканал', reconfig: 'Обновить', recreate: 'Пересоздать',
-  rules: 'Правила', moderation: 'Модерация', roles: 'Роли', hello: 'Приветствие',
-};
-
-export const recordNames = {
-  channels: ['канал', 'channel'], roles: ['роль', 'role'], 'virtual-roles': ['шаблон', 'template'],
-  webhooks: ['вебхук', 'webhook'], automod: ['правило', 'rule'], emojis: ['эмодзи', 'emoji'],
-  stickers: ['стикер', 'sticker'], soundboard: ['звук', 'sound'], static: ['пост', 'post'],
-  overwrites: ['права роли', 'role'],
-};
-
-
-const numericLabels = {
-  verification_level: ['Без проверки', 'Подтверждённая почта', 'Аккаунт старше 5 минут', 'На сервере 10 минут', 'Подтверждённый телефон'],
-  default_message_notifications: ['Все сообщения', 'Только упоминания'],
-  explicit_content_filter: ['Выключен', 'Участники без ролей', 'Все участники'],
-  afk_timeout: { 60: '1 минута', 300: '5 минут', 900: '15 минут', 1800: '30 минут', 3600: '1 час' },
-  mode: ['Каналы по умолчанию', 'Каналы и вопросы'],
-  trigger_type: { 1: 'Ключевые слова', 3: 'Спам', 4: 'Словари Discord', 5: 'Массовые упоминания', 6: 'Профиль участника' },
-  presets: { 1: 'Ненормативная лексика', 2: 'Сексуальный контент', 3: 'Оскорбления' },
-};
-
-export function choiceLabel(field, value) {
-  return numericLabels[field]?.[value] ?? enumLabels[value] ?? String(value);
-}
-
-export const newRecordNames = {
-  roles: 'Новая роль', 'virtual-roles': 'Новая виртуальная роль', webhooks: 'Публикации', automod: 'Новое правило', stickers: 'Новый стикер',
-  soundboard: 'Новый звук',
-};
-
-export const channelTemplates = [
-  ['text', 'Текстовый канал', 'general', 'общий'],
-  ['category', 'Категория', 'category', 'Новая категория'],
-  ['voice', 'Голосовой канал', 'voice', 'Голосовой'],
-  ['announcement', 'Канал объявлений', 'announcements', 'объявления'],
-  ['stage', 'Сцена', 'stage', 'Сцена'],
-  ['forum', 'Форум', 'forum', 'форум'],
-  ['media', 'Медиаканал', 'media', 'медиа'],
-];

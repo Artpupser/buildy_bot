@@ -13,26 +13,29 @@ export function planMigrations(guildId: string, config: Config, ledger: Ledger, 
     const ids = new Set<string>();
     for (const key of Object.keys(config[kind] ?? {})) {
       const current = ledger.id(kind, key);
-      const requested = explicit?.[key];
+      const inline = config[kind]?.[key]?.id;
+      const requested = inline ?? explicit?.[key];
       const embedded = key.match(kind === 'channels' ? /^channel-(\d{17,20})$/ : /^role-(\d{17,20})$/)?.[1];
       const id = requested ?? (!current ? origin?.[key] ?? embedded : undefined);
       if (!id) continue;
 
       const source = snapshot[kind].find((item) => item.id === id);
-      if (!source && !requested) continue;
+      if (!source && (inline || !requested)) continue;
       if (!source || id === guildId || ('managed' in source && source.managed) || ledger.data.replacements[id]) {
         throw new Error(`Объект «${key}» с Discord ID ${id} недоступен для миграции на этом сервере.`);
       }
       const target = config.channels?.[key];
-      if ('type' in source && (!target || source.type !== channelTypes[target.type])) {
+      const targetType = target && channelTypes[target.type];
+      const convertible = 'type' in source && [0, 5].includes(source.type) && (targetType === 0 || targetType === 5);
+      if ('type' in source && source.type !== targetType && !(inline && convertible)) {
         throw new Error(`Для миграции «${key}» сохраните тип существующего канала.`);
       }
       const owner = ledger.key(kind, id);
-      if ((current && current !== id) || (owner && owner !== key && Object.hasOwn(config[kind] ?? {}, owner)) || ids.has(id)) {
+      if ((!inline && current && current !== id) || (owner && owner !== key && Object.hasOwn(config[kind] ?? {}, owner)) || ids.has(id)) {
         throw new Error(`Конфликт привязок для «${key}» и Discord ID ${id}.`);
       }
       ids.add(id);
-      if (requested && kind === 'channels' && config.channels?.[key]?.['on-change'] === 'recreate') {
+      if (!inline && requested && kind === 'channels' && config.channels?.[key]?.['on-change'] === 'recreate') {
         throw new Error(`Для миграции канала «${key}» укажите on-change: reconfig.`);
       }
       if (current !== id) planned.push({ kind, key, id });

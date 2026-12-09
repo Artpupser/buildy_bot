@@ -1,8 +1,31 @@
 export type Schema = {
   type?: string;
   description?: string;
+  title?: string;
+  deprecated?: boolean;
+  'x-editor-inline-emoji'?: boolean;
+  'x-editor-group'?: string;
+  'x-editor-permissions'?: boolean;
+  'x-editor-permission-groups'?: { id: string; title: string }[];
   properties?: Record<string, Schema>;
   additionalProperties?: Schema;
+  $ref?: string;
+  anyOf?: Schema[];
+  oneOf?: Schema[];
+  enum?: (string | number | boolean | null)[];
+  const?: unknown;
+  default?: unknown;
+  items?: Schema;
+  required?: string[];
+  minLength?: number;
+  maxLength?: number;
+  minimum?: number;
+  maximum?: number;
+  pattern?: string;
+  'x-editor-ref'?: string;
+  'x-editor-channel-types'?: string[];
+  'x-editor-visible-for'?: string[];
+  'x-editor-labels'?: Record<string, string>;
 };
 
 export type Models = Record<string, Schema>;

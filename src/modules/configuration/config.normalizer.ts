@@ -123,8 +123,12 @@ export function materializeConfig(config: Config, markdown?: ReadonlyMap<string,
   for (const entry of Object.values(config.soundboard ?? {})) emojiRef(entry.emoji);
   for (const kind of ['channels', 'roles'] as const) {
     const ids = new Set<string>();
-    for (const [key, id] of Object.entries(config.migrations?.[kind] ?? {})) {
+    for (const key of Object.keys(config.migrations?.[kind] ?? {})) {
       if (!Object.hasOwn(config[kind] ?? {}, key)) throw new Error(`Миграция ссылается на отсутствующий ключ «${key}» (${kind}).`);
+    }
+    for (const [key, entry] of Object.entries(config[kind] ?? {})) {
+      const id = entry.id ?? config.migrations?.[kind]?.[key];
+      if (!id) continue;
       if (ids.has(id)) throw new Error(`Discord ID «${id}» указан дважды в миграции ${kind}.`);
       ids.add(id);
     }

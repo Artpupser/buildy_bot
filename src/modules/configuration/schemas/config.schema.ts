@@ -21,6 +21,8 @@ const policy = z.strictObject({
   template: templateKey,
   permissions: permissionsSchema.optional().describe('Права канала по именам Discord. −1 запрещает, 0 снимает переопределение, 1 разрешает. Пропущенные права берутся из выбранного шаблона.'),
 });
+const discordId = z.string().regex(/^\d{17,20}$/);
+const resourceId = discordId.optional().describe('Discord ID существующего объекта. Builder обновляет найденный объект на месте. Если ID отсутствует на сервере, Builder ищет объект по имени или создаёт его.');
 const role = z.strictObject({
   name: name.optional().describe('Название роли. Можно унаследовать его из виртуальной роли. При первой загрузке используется для поиска существующей роли.'),
   template: templateKey,
@@ -58,13 +60,14 @@ const staticPost = z.strictObject({
     z.strictObject({ text: z.string().max(200_000).describe('Текст публикации. Поддерживается Markdown Discord, Unicode, разметка пользовательских эмодзи Discord и {{emoji:ключ}} для ссылки на эмодзи из emojis. До 200 000 символов.').meta({ 'x-editor-inline-emoji': true }) }),
     z.strictObject({ markdown: z.string().regex(markdownFileName).describe('Точное имя вложенного файла .md. Прикрепите его при вызове /builder apply.') }),
   ]).describe('Источник публикации. Укажите текст или Markdown-файл. Пустой текст допустим для публикации с медиа.'),
-  media: z.array(key).max(10).optional().describe('Ключи вложений из static-media. Изображения показываются в посте, ссылки на звуки ведут в системный канал.'),
+  media: z.array(key.meta({ 'x-editor-ref': 'static-media' })).max(10).optional().describe('Ключи вложений из static-media. Изображения показываются в посте, ссылки на звуки ведут в системный канал.'),
   gifs: z.array(tenorGif).max(10).optional().describe('Прямые GIF-ссылки Tenor для показа без загрузки в медиатеку. Суммарно в посте поддерживается до 10 медиа.'),
   'image-placement': z.enum(imagePlacements).optional().describe('Расположение изображений в публикации. below показывает изображения под текстом. above отправляет изображения отдельным сообщением перед текстом. thumbnail показывает первое изображение рядом с текстом, остальные ниже. По умолчанию below.').meta({
     'x-editor-labels': { below: 'Под текстом', above: 'Перед текстом', thumbnail: 'Миниатюра справа' },
   }),
 });
 const channel = z.strictObject({
+  id: resourceId,
   name: name.describe('Имя канала или категории в Discord. При первой загрузке помогает найти существующий объект.'),
   type: z.enum(channelKinds).describe('Тип канала. announcement, stage, forum и media могут требовать возможности сообщества и доступность функции на сервере.'),
   parent: key.optional().describe('Ключ родительской категории из channels. Пропуск размещает канал вне категории. Для самих категорий поле недоступно.').meta({ 'x-editor-ref': 'categories', 'x-editor-visible-for': childChannelTypes }),
@@ -76,7 +79,7 @@ const channel = z.strictObject({
   slowmode: z.number().int().min(0).max(21600).optional().describe('Задержка между сообщениями в секундах. 0 отключает медленный режим. Поле доступно для text, voice, stage, forum и media.').meta({ 'x-editor-visible-for': slowmodeChannelTypes }),
   bitrate: z.number().int().min(8000).max(384000).optional().describe('Битрейт voice или stage в битах за секунду. Discord ограничивает максимальное значение по возможностям сервера.').meta({ 'x-editor-visible-for': voiceChannelTypes }),
   'user-limit': z.number().int().min(0).max(99).optional().describe('Максимум участников в voice или stage. 0 снимает ограничение.').meta({ 'x-editor-visible-for': voiceChannelTypes }),
-  'on-change': z.enum(['recreate', 'reconfig']).optional().describe('reconfig обновляет канал на месте и сохраняет историю. recreate заменяет канал при изменении и удаляет старую историю только с recreate:true. Категории поддерживают reconfig.'),
+  'on-change': z.enum(['recreate', 'reconfig']).optional().describe('reconfig обновляет канал на месте и сохраняет историю. recreate заменяет канал при изменении и удаляет старую историю только с recreate:true. При указанном Discord ID канал всегда обновляется на месте. Категории поддерживают reconfig.'),
   tag: z.enum(channelTags).optional().describe('Уникальный на сервере тег канала. По тегу можно сослаться на канал через строку вроде @rules.'),
   overwrites: z.record(z.union([key, z.literal('@everyone')]), policy).optional().describe('Права канала по ключам из roles или по ключу @everyone. При указании словаря он задаёт весь набор прав для объявленных ролей.'),
   static: z.record(key, staticPost).optional().describe('Публикации по стабильным ключам для text или announcement. Бот синхронизирует посты через вебхуки и закрывает обычную отправку сообщений. Пустой словарь удаляет отслеживаемые посты.').meta({ 'x-editor-visible-for': staticChannelTypes }),
@@ -187,7 +190,7 @@ const sound = z.strictObject({
   emoji: z.string().max(100).nullable().optional().describe('Эмодзи звука. Укажите Unicode или ссылку @emoji:ключ. null убирает эмодзи.').meta({ 'x-editor-ref': 'emojis' }),
   file: z.string().regex(/^data:audio\/(?:mpeg|ogg);base64,[A-Za-z0-9+/]+={0,2}$/).optional().describe('MP3 или Ogg в data URI Base64 для создания звука. Лимиты Discord — 512 КиБ и 5,2 секунды. У существующего звука файл не меняется.'),
 });
-const migrationId = z.string().regex(/^\d{17,20}$/).describe('Discord ID существующего объекта на целевом сервере. Скопируйте его с включённым режимом разработчика Discord.');
+const migrationId = discordId.describe('Discord ID существующего объекта на целевом сервере. Скопируйте его с включённым режимом разработчика Discord.');
 const migrations = z.strictObject({
   channels: z.record(key, migrationId).optional().describe('Ключ нового конфига → Discord ID существующего канала или категории того же типа. Миграция сохраняет сообщения, ссылки и ветки.'),
   roles: z.record(key, migrationId).optional().describe('Ключ нового конфига → Discord ID существующей управляемой Builder роли. Миграция сохраняет участников роли.'),
@@ -229,7 +232,7 @@ export const configSchema = z.strictObject({
   guild: guild.optional().describe('Профиль, системные каналы, уведомления, безопасность и функции сервера. Указанные поля применяются к серверу.'),
   'virtual-roles': z.record(key, role).optional().describe('Шаблоны с теми же настройками, что и у серверных ролей. Discord не создаёт их как отдельные роли.'),
   everyone: role.omit({ name: true, position: true, color: true, icon: true, hoist: true, mentionable: true }).optional().describe('Настройка разрешений встроенной роли @everyone через перечисление прав или виртуальную роль.'),
-  roles: z.record(key, role).optional().describe('Настраиваемые роли по стабильным ключам. Эти ключи используются в ссылках внутри YAML.'),
+  roles: z.record(key, role.extend({ id: resourceId })).optional().describe('Настраиваемые роли по стабильным ключам. Эти ключи используются в ссылках внутри YAML.'),
   channels: z.record(key, channel).optional().describe('Каналы и категории по стабильным ключам. Сохраняйте ключ при переименовании ранее настроенного канала.'),
   origin: origin.optional().describe('Идентификаторы исходного сервера из живого экспорта. Builder использует их только при применении к тому же серверу.'),
   migrations: migrations.optional().describe('Привязки существующих объектов к ключам нового конфига перед применением. Discord ID относятся к целевому серверу.'),

@@ -52,42 +52,75 @@ webhooks: {posts: {name: Posts, channel: news}}
   await expect(unpackConfig(oversized, 'zip')).rejects.toThrow('8 МиБ');
 });
 
-test('explicit migration patches live channel and role IDs and is safe to restore', async () => {
+test.each(['old migration', 'inline ID', 'missing ID', 'missing ID and name'] as const)('%s reconciles channels and roles and is safe to restore', async (scenario) => {
+  const absent = '423456789012345678';
+  const fallback = scenario === 'missing ID' || scenario === 'missing ID and name';
+  const discordId = (id: string) => fallback ? absent : id;
+  const inlineSource = `version: 1
+guild:
+  description: null
+channels:
+  news: {id: "${discordId(channelId)}", name: Новости, type: text, topic: null, on-change: recreate}
+roles:
+  readers: {id: "${discordId(roleId)}", name: Читатели, mentionable: true}
+`;
   const directory = await mkdtemp(join(tmpdir(), 'builder-test-'));
-  const channel = { id: channelId, name: 'before', type: 0, position: 0, topic: null };
-  const role = { id: roleId, name: 'before', position: 1, managed: false };
+  const channel = { id: channelId, name: scenario === 'missing ID' ? 'Новости' : 'before', type: 0, position: 0, topic: scenario === 'missing ID' ? 'old topic' : null };
+  const role = { id: roleId, name: scenario === 'missing ID' ? 'Читатели' : 'before', position: 1, managed: false, mentionable: false };
   const guildRow = { id: guildId, features: [], description: null };
   const writes: string[] = [];
+  const channels = scenario === 'missing ID and name' ? [] : [channel];
+  const roles = scenario === 'missing ID and name' ? [] : [role];
   const guild = {
     id: guildId,
     client: { rest: {
       get: async (route: string) => {
         if (route === Routes.guild(guildId)) return guildRow;
-        if (route === Routes.guildChannels(guildId)) return [channel];
-        if (route === Routes.guildRoles(guildId)) return [role];
+        if (route === Routes.guildChannels(guildId)) return [...channels];
+        if (route === Routes.guildRoles(guildId)) return [...roles];
         throw Error(route);
       },
-      patch: async (route: string, { body }: { body: { name?: string } }) => {
+      patch: async (route: string, { body }: { body: { name?: string; topic?: string | null; mentionable?: boolean } }) => {
         writes.push(route);
         if (route === Routes.channel(channelId)) {
           channel.name = body.name ?? channel.name;
+          if (body.topic !== undefined) channel.topic = body.topic;
           return channel;
         }
         if (route === Routes.guildRole(guildId, roleId)) {
           role.name = body.name ?? role.name;
+          role.mentionable = body.mentionable ?? role.mentionable;
           return role;
         }
         throw Error(route);
       },
-      post: async () => { throw Error('unexpected resource creation'); },
+      post: async (route: string, { body }: { body: { name: string; mentionable?: boolean } }) => {
+        if (scenario !== 'missing ID and name') throw Error('unexpected resource creation');
+        writes.push(route);
+        if (route === Routes.guildChannels(guildId)) {
+          Object.assign(channel, body);
+          channels.push(channel);
+          return channel;
+        }
+        if (route === Routes.guildRoles(guildId)) {
+          Object.assign(role, body);
+          roles.push(role);
+          return role;
+        }
+        throw Error(route);
+      },
     } },
   } as unknown as Guild;
   try {
     const builder = new Builder(directory);
-    const config = builder.validate(source, new Map());
+    const config = builder.validate(scenario === 'old migration' ? source : inlineSource, new Map());
     await builder.apply(guild, config, false);
     await builder.restore(guild, false);
-    expect(writes).toEqual([Routes.guildRole(guildId, roleId), Routes.channel(channelId)]);
+    expect(writes).toEqual(scenario === 'missing ID and name'
+      ? [Routes.guildRoles(guildId), Routes.guildChannels(guildId)]
+      : [Routes.guildRole(guildId, roleId), Routes.channel(channelId)]);
+    expect(channel.name).toBe('Новости');
+    expect(role.name).toBe('Читатели');
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

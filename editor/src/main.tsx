@@ -1,7 +1,4 @@
 import '@mantine/core/styles.css';
-import '../legacy/editor.css';
-import '../legacy/dialogs.css';
-import '../legacy/static-workspace.css';
 import './shared/styles.css';
 import { createTheme, MantineProvider } from '@mantine/core';
 import { createRoot } from 'react-dom/client';

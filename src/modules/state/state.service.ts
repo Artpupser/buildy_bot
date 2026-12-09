@@ -41,19 +41,20 @@ export class Ledger {
     return Object.entries(this.data.bindings[kind] ?? {}).find(([, value]) => value === id)?.[0];
   }
 
-  find<T>(kind: BindingKind, key: string, source: Iterable<T>, getId: (entry: T) => string, matches: (entry: T) => boolean): T | undefined {
+  find<T>(kind: BindingKind, key: string, source: Iterable<T>, getId: (entry: T) => string, matches: (entry: T) => boolean, requestedId?: string): T | undefined {
     const items = Array.from(source);
-    const boundId = this.id(kind, key);
+    const boundId = requestedId ?? this.id(kind, key);
     const exact = items.find((entry) => getId(entry) === boundId);
     if (exact) return exact;
     const embeddedId = key.match(/^(?:role|channel|webhook|rule|emoji|sticker|sound)-(\d{17,20})$/)?.[1];
-    if (embeddedId && !this.key(kind, embeddedId) && !this.data.replacements[embeddedId]) {
+    if (!requestedId && embeddedId && !this.key(kind, embeddedId) && !this.data.replacements[embeddedId]) {
       const match = items.find((entry) => getId(entry) === embeddedId && matches(entry));
       if (match) return match;
     }
     const eligible = items.filter((entry) => {
       const id = getId(entry);
-      return !this.key(kind, id) && !this.data.replacements[id] && matches(entry);
+      const owner = this.key(kind, id);
+      return (owner === undefined || owner === key) && !this.data.replacements[id] && matches(entry);
     });
     if (eligible.length > 1) throw new Error(`Несколько объектов подходят под «${key}» (${kind}). Переименуйте дубликаты перед применением.`);
     return eligible[0];
