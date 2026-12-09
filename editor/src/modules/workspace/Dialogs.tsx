@@ -6,11 +6,13 @@ import type { Draft, Format, Models } from '../../core/types';
 import { convertConfig } from '../../infrastructure/api';
 import { download } from '../../shared/download';
 import { formatSize } from '../../shared/format-size';
-import { buildConfigPrompt } from './ai-prompt';
+
 
 type State = 'export' | 'prompt' | 'reset' | undefined;
 type ExportRequest = { yaml: string; format: Format; compact: boolean; zip: boolean };
 type ExportResult = { request: ExportRequest } & ({ file: Blob } | { error: string });
+type PromptRequest = { task: string; yaml: string; models: Models; format: Format };
+type PromptResult = { request: PromptRequest } & ({ prompt: string } | { error: string });
 
 const extensions = new Set<string>(configFileExtensions);
 
@@ -25,11 +27,12 @@ export function Dialogs({ opened, close, draft, models, formats, reset, onStatus
   reset(): Promise<void>; onStatus(message: string, error?: boolean): void;
 }) {
   const [format, setFormat] = useState<Format>('yml');
-  const [promptFormat, setPromptFormat] = useState<Format>('yml');
+  const [promptFormat, setPromptFormat] = useState<Format>('toon');
   const [compact, setCompact] = useState(false);
   const [zip, setZip] = useState(false);
   const [task, setTask] = useState('');
   const [result, setResult] = useState<ExportResult>();
+  const [generated, setGenerated] = useState<PromptResult>();
   const choices = formats.map((value) => ({ value, label: value === 'yml' ? 'YAML' : value.toUpperCase() }));
   const compactEnabled = compactFormats.has(format);
   const compactOutput = compactEnabled && compact;
@@ -68,7 +71,30 @@ export function Dialogs({ opened, close, draft, models, formats, reset, onStatus
     close();
   }
 
-  const prompt = opened === 'prompt' ? buildConfigPrompt(task, draft.yaml, models, promptFormat) : '';
+  const promptRequest = useMemo<PromptRequest | undefined>(() => opened === 'prompt'
+    ? { task, yaml: draft.yaml, models, format: promptFormat } : undefined,
+  [opened, task, draft.yaml, models, promptFormat]);
+  const promptPreview = promptRequest && generated?.request === promptRequest ? generated : undefined;
+  const prompt = promptPreview && 'prompt' in promptPreview ? promptPreview.prompt : '';
+
+  useEffect(() => {
+    if (!promptRequest) {
+      setGenerated(undefined);
+      return;
+    }
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        const { buildConfigPrompt } = await import('./ai-prompt');
+        if (!active) return;
+        const { task, yaml, models, format } = promptRequest;
+        setGenerated({ request: promptRequest, prompt: buildConfigPrompt(task, yaml, models, format) });
+      } catch (issue) {
+        if (active) setGenerated({ request: promptRequest, error: issue instanceof Error ? issue.message : 'Не удалось подготовить промпт.' });
+      }
+    }, 140);
+    return () => { active = false; clearTimeout(timer); };
+  }, [promptRequest]);
 
   return <>
     <Modal opened={opened === 'export'} onClose={close} title="Экспорт конфигурации">
@@ -96,8 +122,9 @@ export function Dialogs({ opened, close, draft, models, formats, reset, onStatus
         <Select label="Формат файла для AI" data={choices} value={promptFormat} allowDeselect={false}
           onChange={(value) => { if (value) setPromptFormat(value as Format); }} />
         <Textarea label="Что изменить в конфигурации?" value={task} maxLength={4000} onChange={(e) => setTask(e.currentTarget.value)} />
-        <Textarea label="Готовый промпт" readOnly value={prompt} minRows={9} autosize maxRows={14} />
-        <CopyButton value={prompt}>{({ copied, copy }) => <Button onClick={copy} leftSection={<IconCopy size={16} />}>
+        {promptPreview && 'error' in promptPreview && <Alert color="red">{promptPreview.error}</Alert>}
+        <Textarea label="Готовый промпт" readOnly value={prompt} placeholder={promptPreview ? undefined : 'Готовим промпт…'} minRows={9} autosize maxRows={14} />
+        <CopyButton value={prompt}>{({ copied, copy }) => <Button onClick={copy} disabled={!prompt} leftSection={<IconCopy size={16} />}>
           {copied ? 'Скопировано' : 'Скопировать промпт'}
         </Button>}</CopyButton>
       </Stack>

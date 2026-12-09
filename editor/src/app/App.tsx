@@ -4,7 +4,7 @@ import {
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import {
-  IconBook, IconBrandDiscord, IconCheck, IconDownload, IconFolderOpen, IconPlus, IconSparkles, IconTrash,
+  IconBook, IconBrandDiscord, IconCheck, IconDownload, IconFolderOpen, IconLink, IconPlus, IconSparkles, IconTrash,
 } from '@tabler/icons-react';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { isMap, parseDocument } from 'yaml';
@@ -36,6 +36,7 @@ export function App() {
   const [menuOpened, menu] = useDisclosure(false);
   const revision = useRef(0);
   const resetFile = useRef<() => void>(null);
+  const resetIdFile = useRef<() => void>(null);
   const validation = useRef<AbortController | undefined>(undefined);
 
   const report = useCallback((message: string, error = false) => setStatus({ message, error }), []);
@@ -94,6 +95,27 @@ export function App() {
       change({ yaml, name: file.name, mode }, 'Файл открыт');
     } catch (error) {
       if (current === revision.current) report(error instanceof Error ? error.message : 'Не удалось прочитать файл.', true);
+    }
+  }
+
+  async function importIds(file: File | null) {
+    if (!file) return;
+    resetIdFile.current?.();
+    if (!/\.toon$/i.test(file.name)) { report('Выберите TOON-файл из команды /builder ids.', true); return; }
+    if (file.size > limit) { report(`Размер файла превышает ${formatSize(limit)}.`, true); return; }
+    const current = ++revision.current;
+    try {
+      const [{ fillResourceIds }, source] = await Promise.all([
+        import('../../../src/modules/configuration/migrations/fill-resource-ids'),
+        file.arrayBuffer().then((data) => new TextDecoder('utf-8', { fatal: true }).decode(data)),
+      ]);
+      if (current !== revision.current) return;
+      const { yaml, stats } = fillResourceIds(draft.yaml, source);
+      const message = `Подставлено ID: ${stats.assigned} · уже задано: ${stats.existing} · нет совпадения: ${stats.missing} · неоднозначно: ${stats.ambiguous} · защищено: ${stats.protected}.`;
+      if (stats.assigned) change({ ...draft, yaml }, message);
+      else report(message);
+    } catch (error) {
+      if (current === revision.current) report(error instanceof Error ? error.message : 'Не удалось подставить ID.', true);
     }
   }
 
@@ -173,8 +195,14 @@ export function App() {
               data={[{ label: 'Форма', value: 'visual' }, { label: 'YAML', value: 'yaml' }]} />
             <Text size="sm" c="dimmed">{draft.name}</Text>
           </Group>
-          <Button id="validate" loading={busy} disabled={!ready} variant="light" onClick={validate}
-            leftSection={<IconCheck size={17} />}>Проверить</Button>
+          <Group gap="xs">
+            <FileButton resetRef={resetIdFile} onChange={importIds} accept=".toon">
+              {(props) => <Button {...props} variant="default" disabled={!ready} leftSection={<IconLink size={17} />}
+                title="Выберите TOON-файл из команды /builder ids">Подставить ID</Button>}
+            </FileButton>
+            <Button id="validate" loading={busy} disabled={!ready} variant="light" onClick={validate}
+              leftSection={<IconCheck size={17} />}>Проверить</Button>
+          </Group>
         </Group>
         <Select hiddenFrom="sm" aria-label="Раздел редактора" value={active} data={options} allowDeselect={false}
           searchable onChange={(value) => { if (value) navigate(value); }} />

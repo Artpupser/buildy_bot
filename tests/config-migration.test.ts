@@ -11,6 +11,10 @@ import { packConfig, unpackConfig } from '../src/modules/configuration/config.ar
 import { configFormats, parseConfig, serializeConfig } from '../src/modules/configuration/config.parser.js';
 import { materializeConfig } from '../src/modules/configuration/config.normalizer.js';
 import { planMigrations } from '../src/modules/configuration/migrations/guild-migrations.js';
+import { fillResourceIds } from '../src/modules/configuration/migrations/fill-resource-ids.js';
+import { readResourceIds } from '../src/modules/configuration/migrations/resource-id-map.js';
+import { parseConfigValue } from '../src/shared/utils/config-codec.js';
+import { buildConfigPrompt } from '../editor/src/modules/workspace/ai-prompt';
 import { Ledger } from '../src/modules/state/state.service.js';
 
 const guildId = '123456789012345678';
@@ -47,6 +51,72 @@ everyone:
   const compactKdl = serializeConfig(config, 'kdl', true);
   expect(compactKdl.length).toBeLessThan(serializeConfig(config, 'kdl').length);
   expect(parseConfig(compactKdl.toString(), 'kdl')).toEqual(config);
+});
+
+test('exports Discord ID dictionaries and fills only unambiguous editable resources', async () => {
+  const catId = '423456789012345678';
+  const duplicateId = '523456789012345678';
+  const duplicateId2 = '623456789012345678';
+  const integrationId = '723456789012345678';
+  const savedId = '823456789012345678';
+  const rest = {
+    get: vi.fn(async (route: string) => {
+      if (route === Routes.guildChannels(guildId)) return [
+        { id: catId, name: 'Раздел' }, { id: channelId, name: 'новости' },
+        { id: duplicateId, name: 'дубликат' }, { id: duplicateId2, name: 'дубликат' },
+      ];
+      if (route === Routes.guildRoles(guildId)) return [
+        { id: guildId, name: '@everyone' }, { id: roleId, name: 'Читатель' },
+        { id: integrationId, name: 'Интеграция', managed: true },
+      ];
+      throw Error(route);
+    }),
+  };
+  const guild = { id: guildId, client: { rest } } as unknown as Guild;
+  const toon = (await new Builder(tmpdir()).exportIds(guild)).toString();
+  expect(rest.get).toHaveBeenCalledTimes(2);
+  expect(readResourceIds(toon)).toEqual({
+    channels: { Раздел: catId, новости: channelId, дубликат: [duplicateId, duplicateId2] },
+    roles: { '@everyone': guildId, Читатель: roleId, Интеграция: integrationId },
+    protected_roles: [guildId, integrationId],
+  });
+
+  const draft = `# Keep this comment
+version: 1
+channels:
+  section: {name: Раздел, type: category}
+  news: {name: новости, type: text, parent: section}
+  duplicate: {name: дубликат, type: text}
+  absent: {name: другой, type: voice}
+roles:
+  readers: {template: reader}
+  integration: {name: Интеграция}
+  another: {name: Другая, id: "${savedId}"}
+virtual-roles:
+  reader: {name: Читатель}
+`;
+  const filled = fillResourceIds(draft, toon);
+  expect(filled.stats).toEqual({ assigned: 3, existing: 1, missing: 1, ambiguous: 1, protected: 1 });
+  expect(filled.yaml).toContain('# Keep this comment');
+  const config = parseConfig(filled.yaml);
+  expect(config.channels?.section?.id).toBe(catId);
+  expect(config.channels?.news?.id).toBe(channelId);
+  expect(config.channels?.duplicate?.id).toBeUndefined();
+  expect(config.roles?.readers?.id).toBe(roleId);
+  expect(config.roles?.another?.id).toBe(savedId);
+  expect(config.roles?.integration?.id).toBeUndefined();
+  expect(fillResourceIds(filled.yaml, toon).yaml).toBe(filled.yaml);
+});
+
+test.each(configFormats)('prompt uses %s for the instructions and the structured draft', (format) => {
+  const models = { Config: { type: 'object' } };
+  const prompt = buildConfigPrompt('Переименуй канал', source, models, format);
+  expect(parseConfigValue(prompt, format)).toMatchObject({
+    instructions: expect.arrayContaining([expect.stringContaining(`builder.${format}`)]),
+    task: 'Переименуй канал',
+    current_config: { version: 1, guild: { description: null }, channels: { news: { name: 'Новости' } } },
+    schema: { components: { schemas: models } },
+  });
 });
 
 test('ZIP materializes Markdown and rejects over-limit expanded content', async () => {

@@ -3,6 +3,7 @@ import { InteractionContextType, MessageFlags, PermissionFlagsBits, SlashCommand
 import { allowedMentions, reportError } from '../presenters/report-error.js';
 import type { CommandGroup } from '../types.js';
 import { applyCommand } from './apply.js';
+import { idsCommand } from './ids.js';
 import { exportCommand } from './export.js';
 import { exportSavedCommand } from './export-saved.js';
 import { planCommand } from './plan.js';
@@ -10,7 +11,7 @@ import { resetCommand } from './reset.js';
 import { restoreCommand } from './restore.js';
 import { validateCommand } from './validate.js';
 
-const subcommands = [applyCommand, planCommand, validateCommand, restoreCommand, exportCommand, exportSavedCommand, resetCommand];
+const subcommands = [applyCommand, planCommand, validateCommand, restoreCommand, exportCommand, exportSavedCommand, idsCommand, resetCommand];
 export function configureBuilderDefinition(definition: SlashCommandBuilder, guildScoped = false) {
   definition
     .setName('builder').setDescription('Управление конфигурацией сервера')

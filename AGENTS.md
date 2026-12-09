@@ -37,8 +37,8 @@ Follow `.codex/skills/testing-skill/SKILL.md`
 | Name | Purpose | Canonical path |
 |------|---------|----------------|
 | Конфигурация | Общая схема, нормализация и проверка ссылок | `src/modules/configuration/` |
-| Форматы и архивы | Импорт и экспорт YAML, JSON, TOML, TOON, KDL и ZIP | `src/shared/constants/config-formats.ts`, `src/modules/configuration/config.parser.ts`, `src/modules/configuration/config.archive.ts` |
-| Сопоставление ресурсов | Привязка каналов и ролей по Discord ID | `src/modules/configuration/migrations/guild-migrations.ts`, `src/modules/state/` |
+| Форматы и архивы | Импорт и экспорт YAML, JSON, TOML, TOON, KDL и ZIP | `src/shared/constants/config-formats.ts`, `src/shared/utils/config-codec.ts`, `src/modules/configuration/config.parser.ts`, `src/modules/configuration/config.archive.ts` |
+| Сопоставление ресурсов | Выгрузка и подстановка Discord ID по именам, привязка объектов при применении | `src/modules/configuration/migrations/`, `src/modules/state/` |
 | Carl-bot | Каталог модулей, проверка приложения, черновики для панели и TagScript | `src/modules/resources/features/carl-bot.ts`, `src/modules/resources/features/carl-catalog.ts`, `editor/src/modules/carl-bot/` |
 | Локальная CLI | Проверка и преобразование конфигураций через Commander | `src/interfaces/cli/index.ts` |
 | Сборка сервера | Применение, отчёт по этапам, восстановление и очистка конфигурации сервера | `src/modules/builder/builder.service.ts`, `src/core/types/apply-progress.ts`, `src/modules/builder/use-cases/reset.ts` |

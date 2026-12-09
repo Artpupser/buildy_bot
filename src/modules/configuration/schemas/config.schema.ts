@@ -1,4 +1,5 @@
 import { carlModules } from '../../resources/features/carl-catalog.js';
+import { discordIdPattern } from '../../../shared/constants/discord-id.js';
 import { Locale } from 'discord.js';
 import { z } from 'zod';
 import {
@@ -21,7 +22,7 @@ const policy = z.strictObject({
   template: templateKey,
   permissions: permissionsSchema.optional().describe('Права канала по именам Discord. −1 запрещает, 0 снимает переопределение, 1 разрешает. Пропущенные права берутся из выбранного шаблона.'),
 });
-const discordId = z.string().regex(/^\d{17,20}$/);
+const discordId = z.string().regex(discordIdPattern);
 const resourceId = discordId.optional().describe('Discord ID существующего объекта. Builder обновляет найденный объект на месте. Если ID отсутствует на сервере, Builder ищет объект по имени или создаёт его.');
 const hexColor = z.string().regex(/^#[0-9a-f]{6}$/i).meta({ 'x-editor-color': true });
 const role = z.strictObject({

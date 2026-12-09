@@ -8,7 +8,7 @@ import { GuildStateStore } from '../state/state.service.js';
 import { resetConfig } from './use-cases/reset.js';
 import { applyAttachments, applyConfig } from './use-cases/apply.js';
 import { planConfig } from './use-cases/plan.js';
-import { exportConfig, exportSavedConfig } from './use-cases/export.js';
+import { exportConfig, exportIdMap, exportSavedConfig } from './use-cases/export.js';
 import { restoreConfig } from './use-cases/restore.js';
 import { validateAttachments, validateSource } from './use-cases/validate.js';
 
@@ -50,6 +50,10 @@ export class Builder {
 
   export(guild: Guild, media: boolean, options?: ExportOptions) {
     return exportConfig(this.#store, guild, media, options);
+  }
+
+  exportIds(guild: Guild) {
+    return exportIdMap(guild);
   }
 
   exportSaved(guildId: string, options?: ExportOptions) {
