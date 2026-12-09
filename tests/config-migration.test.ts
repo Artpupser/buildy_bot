@@ -212,6 +212,58 @@ roles:
   }
 });
 
+test.each(['applied', 'forbidden', 'protected tie'] as const)('role order %s never prevents guild settings', async (scenario) => {
+  const directory = await mkdtemp(join(tmpdir(), 'builder-role-order-'));
+  const other = '423456789012345678';
+  const botRole = '393456789012345678';
+  const bot = '623456789012345678';
+  const guildRow = { id: guildId, name: 'Before', features: [] };
+  const roles = [
+    { id: guildId, position: 0 },
+    { id: roleId, position: 4, name: 'Readers' },
+    { id: other, position: scenario === 'protected tie' ? 10 : 8, name: 'Writers' },
+    { id: botRole, position: 10, name: 'buildy', managed: true },
+  ];
+  const patch = vi.fn(async (route: string, { body }: { body: unknown }) => {
+    if (route === Routes.guild(guildId)) return Object.assign(guildRow, body);
+    if (route !== Routes.guildRoles(guildId)) throw Error(route);
+    if (scenario === 'forbidden') {
+      throw new DiscordAPIError({ message: 'Missing Permissions' }, 50013, 403, 'PATCH', 'https://discord.com/api/test', {});
+    }
+    const positions = body as { id: string; position: number }[];
+    return roles.map((role) => ({ ...role, position: positions.find(({ id }) => id === role.id)?.position ?? role.position }));
+  });
+  const guild = { id: guildId, client: { user: { id: bot }, rest: {
+    get: async (route: string) => {
+      if (route === Routes.guild(guildId)) return guildRow;
+      if (route === Routes.guildChannels(guildId)) return [];
+      if (route === Routes.guildRoles(guildId)) return roles;
+      if (route === Routes.guildMember(guildId, bot)) return { roles: [botRole] };
+      throw Error(route);
+    },
+    patch,
+  } } } as unknown as Guild;
+  try {
+    const builder = new Builder(directory);
+    const config = builder.validate(`version: 1
+guild: {name: Updated server}
+roles:
+  readers: {id: "${roleId}", name: Readers, position: 2}
+  writers: {id: "${other}", name: Writers, position: 1}
+`, new Map());
+    const progress = new ApplyProgress();
+    await builder.apply(guild, config, false, progress);
+    const orderWrites = patch.mock.calls.filter(([route]) => route === Routes.guildRoles(guildId));
+    expect(orderWrites.map(([, { body }]) => body)).toEqual(scenario === 'protected tie' ? [] : [
+      [{ id: other, position: 4 }, { id: roleId, position: 8 }],
+    ]);
+    expect(progress.stages.find(({ label }) => label === 'Порядок ролей')?.status).toBe(scenario === 'applied' ? 'done' : 'skipped');
+    expect(guildRow.name).toBe('Updated server');
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test.each([
   RESTJSONErrorCodes.FeatureTemporarilyDisabledServerSide,
   RESTJSONErrorCodes.MissingPermissions,

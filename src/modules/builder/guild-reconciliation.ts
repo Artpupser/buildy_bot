@@ -17,7 +17,7 @@ import { enableDiscovery } from '../resources/features/discovery.js';
 import type { Ledger } from '../state/state.service.js';
 import { publishStatic } from '../resources/webhooks/post.resource.js';
 import { applyChannels, deleteGuildChannel } from '../resources/channels/channel.resource.js';
-import { applyRoleIcons, applyRoles, configuredRoleIcons } from '../resources/roles/role.resource.js';
+import { applyRoleIcons, applyRoleOrder, applyRoles, configuredRoleIcons, configuredRoleOrder } from '../resources/roles/role.resource.js';
 import type { ChannelRow } from '../../shared/types/channel-row.js';
 
 import { discoveryPreference, guildImageLabels } from '../../infrastructure/discord/capabilities.js';
@@ -51,7 +51,8 @@ async function removeReplacedChannels(guild: Guild, ledger: Ledger, recreate: bo
   let removed = 0;
   for (const [id, key] of pending) {
     if (await deleteGuildChannel(guild, id, `удаление заменённого канала ${key}`)) removed++;
-    (ledger.data.channelAliases ??= {})[id] = key;
+    ledger.data.channelAliases ??= {};
+    ledger.data.channelAliases[id] = key;
     delete ledger.data.replacements[id];
     await ledger.save();
   }
@@ -63,6 +64,7 @@ export function createGuildReconciliation(guild: Guild, config: Config, ledger: 
   const hasEntries = (entries?: object) => entries !== undefined && Object.keys(entries).length > 0;
   const roles = config.everyone || hasEntries(config.roles);
   const icons = configuredRoleIcons(config);
+  const roleOrder = configuredRoleOrder(config);
   const emojis = hasEntries(config.emojis);
   const layout = config.guild || hasEntries(config.channels);
   const posts = config.webhooks || config['static-media'] || config['system-channels'] ||
@@ -91,6 +93,7 @@ export function createGuildReconciliation(guild: Guild, config: Config, ledger: 
     await ledger.migrate(migrations, persist ? config : undefined);
   });
   if (roles) append('roles', labels.roles, () => applyRoles(guild, config, ledger, snapshot.roles));
+  if (roleOrder.size > 1) append('role-order', 'Порядок ролей', () => applyRoleOrder(guild, roleOrder, ledger));
   if (icons.length) append('role-icons', 'Значки ролей', () => applyRoleIcons(guild, icons, ledger, snapshot.roles, snapshot.current.features));
   append('emojis', labels.emojis, async () => { renderEmoji = await applyGuildEmojis(guild, config, ledger); }, emojis);
   append('layout', labels.layout, async () => {

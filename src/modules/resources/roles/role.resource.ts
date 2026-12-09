@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { GuildFeature, Routes } from 'discord.js';
+import { GuildFeature, RESTJSONErrorCodes, Routes } from 'discord.js';
 import type { APIGuildMember, APIRole, Guild } from 'discord.js';
 import type { Config } from '../../configuration/schemas/config.schema.js';
 import { decodeDataUri } from '../../../shared/utils/data-uri.js';
@@ -7,7 +7,7 @@ import { createRoleResolver } from './role-resolver.js';
 import { permissionMasks } from '../permissions/permission-masks.js';
 import type { Ledger } from '../../state/state.service.js';
 import { auditReason } from '../../../shared/constants/audit.js';
-import { tryDiscordFeature, withDiscordPermissions } from '../../../infrastructure/discord/adapters/discord-permissions.js';
+import { hasDiscordErrorCode, tryDiscordFeature, withDiscordPermissions } from '../../../infrastructure/discord/adapters/discord-permissions.js';
 
 import { missingDiscordFeature } from '../../../infrastructure/discord/capabilities.js';
 
@@ -18,36 +18,59 @@ export function orderedGuildRoles(roles: readonly APIRole[], guildId: string): A
     || left.position - right.position || Number(BigInt(right.id) - BigInt(left.id)));
 }
 
-async function applyRoleOrder(guild: Guild, roles: APIRole[], requested: ReadonlyMap<string, { key: string; position: number }>) {
+export function configuredRoleOrder(config: Config) {
+  const resolver = createRoleResolver(config['virtual-roles']);
+  return new Map(Object.entries(config.roles ?? {}).flatMap(([key, spec]) => {
+    const { position } = resolver.merge(spec);
+    return position === undefined ? [] : [[key, position] as const];
+  }));
+}
+
+export async function applyRoleOrder(guild: Guild, order: ReadonlyMap<string, number>, ledger: Ledger) {
+  const rest = guild.client.rest;
+  const route = Routes.guildRoles(guild.id);
+  const requested = new Map([...order].map(([key, position]) => [ledger.id('roles', key), position]));
+  const roles = await rest.get(route) as APIRole[];
   const ordered = orderedGuildRoles(roles, guild.id);
-  const current = ordered.flatMap(({ id }, index) => {
-    const entry = requested.get(id);
-    return entry ? [{ ...entry, id, index }] : [];
+  const current = ordered.flatMap((role, index) => {
+    const position = requested.get(role.id);
+    return position === undefined ? [] : [{ role, index, position }];
   });
   const desired = current.toSorted((left, right) => left.position - right.position);
-  const moves = desired.flatMap((entry, order) => {
-    const slot = current[order];
-    return slot && slot.id !== entry.id ? [{ ...entry, target: slot.index }] : [];
-  });
-  if (!moves.length) return;
+  const matches = (live: readonly APIRole[]) => {
+    const configured = live.filter(({ id }) => requested.has(id));
+    return configured.length === order.size && desired.every(({ role }, index) => configured[index]?.id === role.id);
+  };
+  if (matches(ordered)) return;
 
-  const rest = guild.client.rest;
   const member = await rest.get(Routes.guildMember(guild.id, guild.client.user.id)) as APIGuildMember;
-  const boundary = Math.max(0, ordered.findLastIndex((role) => member.roles.includes(role.id)));
-  const top = ordered[boundary]?.name ?? '@everyone';
-  const protectedMove = moves.find((move) => move.index >= boundary || move.target >= boundary);
-  if (protectedMove) {
-    throw new Error(`Роль «${protectedMove.key}» нельзя переставить в заданном порядке. Роли, которые меняют позицию, должны оставаться ниже верхней роли бота «${top}».`);
-  }
-  const result = await withDiscordPermissions(`перестановка ролей ниже «${top}»`,
-    'Проверьте право «Управлять ролями» и актуальный порядок ролей в настройках Discord.',
-    () => rest.patch(Routes.guildRoles(guild.id), {
-      body: moves.map(({ id, target }) => ({ id, position: target })), reason: auditReason,
-    })) as APIRole[];
-  const applied = orderedGuildRoles(result, guild.id).filter(({ id }) => requested.has(id));
-  if (applied.length !== desired.length || desired.some((role, index) => role.id !== applied[index]?.id)) {
-    throw new Error('Discord не сохранил заданный порядок ролей. Проверьте иерархию ролей на сервере и повторите /builder restore.');
-  }
+  const boundary = ordered.findLastIndex((role) => member.roles.includes(role.id));
+  const top = ordered[boundary];
+  if (!top) return 'Не удалось определить верхнюю роль бота.';
+  const editable = current.filter(({ role, index }) => !role.managed && index < boundary && role.position < top.position);
+  const editableIds = new Set(editable.map(({ role }) => role.id));
+  const arranged = desired.filter(({ role }) => editableIds.has(role.id));
+  const restricted = `Часть порядка недоступна для роли бота «${top.name}».`;
+  if (arranged.every(({ role }, index) => editable[index]?.role.id === role.id)) return restricted;
+  const positions = editable.map(({ role }) => role.position);
+  const targets = new Set(positions).size === positions.length ? positions : editable.map(({ index }) => index);
+  if (targets.some((position) => position < 1 || position >= top.position)) return restricted;
+  const moves = arranged.flatMap(({ role }, index) => {
+    const position = targets[index];
+    return position === undefined || (editable[index]?.role.id === role.id && role.position === position)
+      ? [] : [{ id: role.id, position }];
+  });
+
+  const applied = await withDiscordPermissions(`перестановка ролей ниже «${top.name}»`, rolePermissionHint, async () => {
+    try {
+      return await rest.patch(route, { body: moves, reason: auditReason }) as APIRole[];
+    } catch (error) {
+      if (!hasDiscordErrorCode(error, RESTJSONErrorCodes.MissingPermissions)) throw error;
+      return undefined;
+    }
+  });
+  if (!applied) return `Discord отклонил перестановку ниже «${top.name}» (50013).`;
+  if (!matches(orderedGuildRoles(applied, guild.id))) return 'Discord сохранил доступные позиции, но итоговый порядок отличается от конфигурации.';
 }
 
 export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, roles: APIRole[]) {
@@ -56,8 +79,6 @@ export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, r
   const resolver = createRoleResolver(config['virtual-roles']);
   const desired = Object.entries(config.roles ?? {}).map(([key, spec]) => [key, { ...resolver.merge(spec), id: spec.id }] as const)
     .sort(([, left], [, right]) => (right.position ?? 0) - (left.position ?? 0));
-  const requested = new Map<string, { key: string; position: number }>();
-  let created = false;
   if (config.everyone) {
     const { permissions } = resolver.merge(config.everyone);
     if (permissions !== undefined) {
@@ -87,7 +108,6 @@ export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, r
       role = await withDiscordPermissions(`создание роли ${key}`, rolePermissionHint,
         () => rest.post(route, { body, reason: auditReason })) as APIRole;
       roles.push(role);
-      created = true;
     } else {
       role = current;
       const changes = {
@@ -103,11 +123,6 @@ export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, r
       }
     }
     await ledger.bind('roles', key, role.id);
-    if (entry.position !== undefined) requested.set(role.id, { key, position: entry.position });
-  }
-  if (requested.size > 1) {
-    const current = created ? await rest.get(route) as APIRole[] : roles;
-    await applyRoleOrder(guild, current, requested);
   }
 }
 
