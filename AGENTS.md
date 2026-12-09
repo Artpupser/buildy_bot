@@ -51,8 +51,8 @@ Follow `.codex/skills/testing-skill/SKILL.md`
 | Роли и разрешения | Наследование для бота и редактора, преобразование разрешений в маски Discord | `src/modules/resources/roles/role-resolver.ts`, `src/modules/resources/permissions/permission-masks.ts` |
 | Типы каналов | Типы и доступные настройки для YAML, Discord и формы | `src/modules/resources/channels/` |
 | Перетаскивание и предпросмотр | Перестановка списков, дерево каналов и полный предпросмотр сервера | `editor/src/modules/configuration/ResourceTree.tsx`, `editor/src/modules/configuration/ResourceEditor.tsx` |
-| Статический контент | Публикации, медиатека, расположение медиа и визуальный редактор постов | `src/modules/resources/webhooks/post.resource.ts`, `src/modules/resources/webhooks/static-media.ts`, `src/modules/resources/webhooks/post-layout.ts`, `editor/src/modules/configuration/DiscordPreview.tsx` |
+| Статический контент | Публикации, медиатека, расположение медиа и визуальный редактор постов | `src/modules/resources/webhooks/post.resource.ts`, `src/modules/resources/webhooks/static-media.ts`, `src/modules/resources/webhooks/post-layout.ts`, `editor/src/modules/configuration/PostEditor.tsx`, `editor/src/modules/configuration/DiscordPreview.tsx` |
 | Эмодзи | Общий выбор эмодзи в редакторе и разрешение ссылок в форматируемом тексте | `editor/src/modules/configuration/EmojiPicker.tsx`, `src/modules/resources/emojis/inline-emoji.ts` |
-| Загрузка медиа | Оптимизация файлов по назначению при загрузке в редакторе | `src/infrastructure/filesystem/media-optimize.ts`, `editor/src/modules/configuration/SchemaField.tsx` |
+| Загрузка медиа | Оптимизация файлов по назначению при загрузке в редакторе | `src/infrastructure/filesystem/media-optimize.ts`, `src/shared/constants/media-profiles.ts`, `editor/src/modules/configuration/MediaField.tsx` |
 | GIF Tenor | Поиск и импорт из публичных страниц Tenor | `src/infrastructure/http/tenor.ts` |
 | Черновик и промпт редактора | Временное сохранение YAML и подготовка промпта по текущей схеме | `editor/src/infrastructure/drafts.ts`, `editor/src/modules/workspace/ai-prompt.ts` |

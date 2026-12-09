@@ -10,6 +10,7 @@ import type { CarlModule } from '../../../../src/modules/resources/features/carl
 import type { Config } from '../../../../src/modules/configuration/schemas/config.schema';
 import type { Models } from '../../core/types';
 import { ColorField } from '../../shared/ColorField';
+import { CarlModuleFields } from './CarlModuleFields';
 import { CarlNavigation } from './CarlNavigation';
 import { TemplateEditor } from './TemplateEditor';
 import type { TemplateEmbed } from './tag-preview';
@@ -142,8 +143,9 @@ export function CarlEditor({ yaml, models, onChange, onError }: {
             <MultiSelect label="Роли" searchable data={choice(roles, item.roles ?? [])} value={item.roles ?? []}
               onChange={(values) => editItem({ roles: values })} />
           </SimpleGrid>
-          <Textarea label="Параметры для переноса" description="Поля панели, значение или команда Carl-bot" autosize minRows={2}
-            maxLength={8000} value={item.settings ?? ''} onChange={(e) => editItem({ settings: e.currentTarget.value || undefined })} />
+          <CarlModuleFields module={module} options={item.options} onChange={(options) => editItem({ options })} />
+          {item.settings !== undefined && <Textarea label="Заметка из старого черновика" autosize minRows={2}
+            maxLength={8000} value={item.settings} onChange={(e) => editItem({ settings: e.currentTarget.value || undefined })} />}
           {scriptModules.has(module) && <>
             <EmbedFields value={item.embed} onChange={(embed) => editItem({ embed })} />
             <TemplateEditor source={item.script ?? ''} embed={item.embed} onChange={(script) => editItem({ script: script || undefined })} />

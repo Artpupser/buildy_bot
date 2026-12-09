@@ -16,3 +16,5 @@ export const channelKinds = Object.keys(channelTypes) as ChannelKind[];
 export function supportsChannelType(types: readonly ChannelKind[], type: ChannelKind) {
   return types.includes(type);
 }
+
+export const boostBitrateLimits = { 2: 256_000, 3: 384_000 } as const;

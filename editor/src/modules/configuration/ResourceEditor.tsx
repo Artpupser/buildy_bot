@@ -1,6 +1,6 @@
-import { Alert, Avatar, Button, Group, Paper, Select, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Button, Group, Paper, Select, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { isMap, parseDocument } from 'yaml';
 import type { Models, Schema } from '../../core/types';
 import { labels } from './sections';
@@ -8,7 +8,10 @@ import { record, resolve, startValue } from './schema';
 import type { Path } from './schema';
 import { SchemaField } from './SchemaField';
 import { ResourceTree } from './ResourceTree';
+import { BoostEditor } from './BoostEditor';
 import { DiscordPreview } from './DiscordPreview';
+import { MediaField } from './MediaField';
+import { PostEditor, PostPreview } from './PostEditor';
 
 type Props = {
   yaml: string;
@@ -20,8 +23,6 @@ type Props = {
 
 const featureFields: Record<string, string[]> = {
   'boost-1': ['icon', 'splash', 'premium_progress_bar_enabled'],
-  'boost-2': ['banner'],
-  'boost-3': ['banner'],
   discovery: ['discoverable', 'description', 'preferred_locale'],
 };
 
@@ -37,12 +38,16 @@ export function ResourceEditor({ yaml, section, models, onChange, onError }: Pro
     try { return record(doc.toJS({ maxAliasCount: 0 })); } catch { return undefined; }
   }, [doc]);
 
+  const current = useRef({ doc, onChange, onError });
+  current.current = { doc, onChange, onError };
+
   if (!root) return <Alert color="red">Исправьте YAML перед переходом к форме.</Alert>;
   const properties = models.Config?.properties ?? {};
   const channels = Object.entries(record(root.channels));
   const roles = Object.entries(record(root.roles));
 
   function write(path: Path, value: unknown) {
+    const { doc, onChange, onError } = current.current;
     try {
       if (value === undefined) doc.deleteIn(path);
       else doc.setIn(path, value);
@@ -85,19 +90,7 @@ export function ResourceEditor({ yaml, section, models, onChange, onError }: Pro
         <Paper withBorder p="md"><Stack>
           <Title order={3}>{String(channel.name ?? 'Каналы')}</Title>
           {typeof channel.topic === 'string' && channel.topic && <DiscordPreview root={root} text={channel.topic} />}
-          {posts.map(([name, value]) => {
-            const post = record(value);
-            const content = record(post.content);
-            const webhook = record(record(root.webhooks)[String(post.webhook)]);
-            return <Paper key={name} withBorder p="xs"><Stack gap="xs">
-              <Group gap="xs">
-                <Avatar src={typeof webhook.avatar === 'string' && /^data:image\/(png|jpeg|gif|webp);base64,/.test(webhook.avatar) ? webhook.avatar : undefined} size="sm" />
-                <Text fw={600}>{String(webhook.name ?? name)}</Text>
-              </Group>
-              {typeof content.markdown === 'string' && <Text size="xs">Markdown-вложение · {content.markdown}</Text>}
-              <DiscordPreview root={root} post={post} text={String(content.text ?? '')} />
-            </Stack></Paper>;
-          })}
+          {posts.map(([name, value]) => <PostPreview key={name} name={name} post={record(value)} root={root} />)}
           {!posts.length && <Text size="sm" c="dimmed">{key ? 'У канала нет публикаций.' : 'Добавьте канал, чтобы увидеть его содержимое.'}</Text>}
           {key && typeof library === 'string' && (key === library || `@${channel.tag}` === library) &&
             <DiscordPreview root={root} post={{ media: Object.keys(record(root['static-media'])) }} text="Медиатека" />}
@@ -145,21 +138,28 @@ export function ResourceEditor({ yaml, section, models, onChange, onError }: Pro
     </Stack>;
   }
 
-  if (section === 'content-posts') {
-    const channelSchema = properties.channels?.additionalProperties;
-    const postSchema = channelSchema && resolve(models, channelSchema).properties?.static;
-    const available = channels.filter(([, channel]) => ['text', 'announcement'].includes(String(record(channel).type)));
-    const key = available.some(([key]) => key === selected) ? selected : available[0]?.[0];
-    return <Stack>
-      <Select label="Канал публикации" searchable data={available.map(([key, spec]) => ({ value: key, label: String(record(spec).name ?? key) }))}
-        value={key ?? null} onChange={(value) => setSelected(value ?? '')} />
-      {key ? field(postSchema, ['channels', key, 'static'], record(record(root.channels)[key]).static, 'Посты') :
-        <Alert>Сначала добавьте текстовый канал.</Alert>}
-    </Stack>;
+  if (section === 'content-posts') return <PostEditor root={root} models={models} write={write} onError={onError} />;
+
+  if (section === 'boost-2' || section === 'boost-3') {
+    return <BoostEditor root={root} models={models} write={write} level={section === 'boost-2' ? 2 : 3} />;
   }
 
   if (featureFields[section]) return <Stack>
     {featureFields[section].map((key) => field(properties.guild?.properties?.[key], ['guild', key], record(root.guild)[key]))}
+  </Stack>;
+
+  if (section === 'static-media') return <Stack>
+    <Paper withBorder p="sm">
+      <MediaField label="Добавить изображение в медиатеку" path={['static-media']} value="" format="webp" onChange={(data, filename) => {
+        const library = current.current.doc.get('static-media');
+        let index = 1;
+        while (current.current.doc.hasIn(['static-media', `image-${index}`])) index++;
+        const name = filename?.replace(/\.[^.]+$/, '').trim().slice(0, 100) || `Изображение ${index}`;
+        if (library !== undefined && !isMap(library)) { onError('Медиатека должна быть словарём YAML.'); return; }
+        write(['static-media', `image-${index}`], { name, source: { data } });
+      }} />
+    </Paper>
+    {field(properties[section], [section], root[section])}
   </Stack>;
 
   if (section === 'roles' || section === 'channels') {

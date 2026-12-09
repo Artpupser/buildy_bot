@@ -1,3 +1,4 @@
+import type { ImageOutputFormat, MediaProfile } from '../../../src/shared/constants/media-profiles';
 import type { Format, Models } from '../core/types';
 
 export async function fetchSchema(signal: AbortSignal) {
@@ -21,4 +22,15 @@ export async function validateSource(yaml: string, signal: AbortSignal) {
   });
   const result = await response.json() as { valid: boolean; message?: string };
   if (!response.ok || !result.valid) throw new Error(result.message ?? 'Ошибка конфигурации.');
+}
+
+export async function optimizeMedia(body: Blob, profile: MediaProfile, format: ImageOutputFormat | undefined, signal: AbortSignal) {
+  const params = new URLSearchParams({ profile });
+  if (format) params.set('format', format);
+  const response = await fetch(`/api/media/optimize?${params}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body, signal,
+  });
+  const result = await response.json() as { data?: string; size?: number; originalSize?: number; message?: string };
+  if (!response.ok || !result.data) throw new Error(result.message ?? 'Не удалось обработать файл.');
+  return { data: result.data, size: result.size ?? 0, originalSize: result.originalSize ?? 0 };
 }

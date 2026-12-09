@@ -3,13 +3,13 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { supportsWebp } from '../../shared/constants/media-profiles.js';
+import type { ImageOutputFormat, MediaProfile } from '../../shared/constants/media-profiles.js';
 import { asDataUri } from '../../shared/utils/data-uri.js';
 
 const run = promisify(execFile);
 const KiB = 1024;
 export const mediaInputLimit = 16 * 1024 * KiB;
-export const mediaProfiles = ['library', 'guild', 'role-icon', 'emoji', 'sticker', 'soundboard'] as const;
-type Profile = typeof mediaProfiles[number];
 type Format = { demuxer: string; mime: string; animated?: boolean; duration?: number; width?: number; height?: number };
 
 function animationDuration(bytes: Buffer, png: boolean) {
@@ -50,9 +50,11 @@ function inspect(bytes: Buffer): Format | undefined {
   if (has('ftyp', 4)) return { demuxer: 'mov', mime: 'audio/mp4' };
 }
 
-export async function optimizeMedia(bytes: Buffer, profile: Profile) {
+export async function optimizeMedia(bytes: Buffer, profile: MediaProfile, outputFormat?: ImageOutputFormat) {
+  if (outputFormat === 'webp' && !supportsWebp(profile)) throw new Error('В этом поле Discord не принимает WebP.');
+  if (outputFormat && outputFormat !== 'webp' && profile !== 'guild') throw new Error('Формат баннера доступен только для изображений сервера.');
   const format = inspect(bytes);
-  if (!format && profile === 'sticker' && bytes.length <= 512 * KiB) {
+  if (!outputFormat && !format && profile === 'sticker' && bytes.length <= 512 * KiB) {
     try {
       const lottie = JSON.parse(bytes.toString('utf8'));
       if (Array.isArray(lottie?.layers) && typeof lottie.fr === 'number') return result('application/json', bytes, bytes.length);
@@ -60,6 +62,9 @@ export async function optimizeMedia(bytes: Buffer, profile: Profile) {
   }
   if (!format) throw new Error('Формат файла не поддерживается.');
   const audio = format.mime.startsWith('audio/');
+  if (outputFormat && audio) throw new Error('Выберите изображение.');
+  if (outputFormat === 'png' && format.animated) throw new Error('Для статического баннера выберите PNG, JPEG или статический WebP.');
+  if (outputFormat === 'gif' && !format.animated) throw new Error('Для анимированного баннера выберите GIF с анимацией.');
   if ((profile === 'soundboard' && !audio) || (audio && profile !== 'soundboard' && profile !== 'library')) {
     throw new Error('Тип файла не подходит для выбранного поля.');
   }
@@ -92,9 +97,12 @@ export async function optimizeMedia(bytes: Buffer, profile: Profile) {
     const size = { 'role-icon': 64, emoji: 128, sticker: 320, guild: 1024, library: 1920, soundboard: 1920 }[profile];
     const square = ['role-icon', 'emoji', 'sticker'].includes(profile);
     if (!audio && (!width || !height || width * height > 40_000_000)) throw new Error('Размер изображения слишком велик или неизвестен.');
-    if (format.animated && bytes.length <= limit && (square ? width === size && height === size : Math.max(width, height) <= size)
-      && (format.mime === 'image/gif' || (['sticker', 'library'].includes(profile) && format.demuxer === 'apng') ||
-        (['emoji', 'library'].includes(profile) && format.mime === 'image/webp'))) {
+    const withinDimensions = square ? width === size && height === size : Math.max(width, height) <= size;
+    const matchesOutput = outputFormat !== undefined && format.mime === `image/${outputFormat}`;
+    const compatibleAnimation = outputFormat ? matchesOutput : format.mime === 'image/gif'
+      || (['sticker', 'library'].includes(profile) && format.demuxer === 'apng')
+      || (supportsWebp(profile) && format.mime === 'image/webp');
+    if (format.animated && bytes.length <= limit && withinDimensions && compatibleAnimation) {
       return result(format.mime, bytes, bytes.length);
     }
     let source = inputArgs(format.demuxer, input);
@@ -113,7 +121,7 @@ export async function optimizeMedia(bytes: Buffer, profile: Profile) {
       mime = 'audio/ogg';
       args = ['-map', '0:a:0', '-vn', '-ac', profile === 'soundboard' ? '1' : '2', '-c:a', 'libopus',
         '-b:a', profile === 'soundboard' ? '48k' : '80k', '-f', 'ogg'];
-    } else if (profile === 'emoji' && format.animated) {
+    } else if ((profile === 'emoji' || outputFormat === 'webp') && format.animated) {
       mime = 'image/webp';
       args = ['-an', '-vf', `${filter},fps=15`, '-c:v', 'libwebp_anim', '-quality', '75', '-compression_level', '4',
         '-loop', '0', '-f', 'webp'];
@@ -131,9 +139,10 @@ export async function optimizeMedia(bytes: Buffer, profile: Profile) {
     await run('ffmpeg', ['-v', 'error', '-nostdin', '-threads', '1', '-filter_threads', '1', '-filter_complex_threads', '1',
       ...source, ...args, '-fs', String(limit + 1), output], options);
     const length = (await stat(output)).size;
-    const canKeep = ((profile === 'library' && ['image/jpeg', 'image/png', 'image/webp', 'audio/ogg', 'audio/mpeg'].includes(format.mime))
-      || (profile === 'guild' && ['image/jpeg', 'image/png'].includes(format.mime)))
-      && (audio || Math.max(width, height) <= size) && bytes.length <= limit;
+    const keepSupportedOriginal = (profile === 'library' && ['image/jpeg', 'image/png', 'image/webp', 'audio/ogg', 'audio/mpeg'].includes(format.mime))
+      || (profile === 'guild' && ['image/jpeg', 'image/png'].includes(format.mime));
+    const canKeep = (outputFormat ? matchesOutput && withinDimensions : keepSupportedOriginal && (audio || withinDimensions))
+      && bytes.length <= limit;
     if (canKeep && length >= bytes.length) return result(format.mime, bytes, bytes.length);
     if (!length || length > limit) throw new Error('Файл после обработки превышает лимит Discord или YAML.');
     return result(mime, await readFile(output), bytes.length);

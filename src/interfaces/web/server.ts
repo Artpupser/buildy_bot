@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { imageOutputFormats, mediaProfiles } from '../../shared/constants/media-profiles.js';
 import { z } from 'zod';
 import { resolveTenor, searchTenor } from '../../infrastructure/http/tenor.js';
 import { configSchema } from '../../modules/configuration/schemas/config.schema.js';
@@ -8,7 +9,7 @@ import { packConfig, unpackConfig } from '../../modules/configuration/config.arc
 import { configExtension, configFormats, configMime } from '../../modules/configuration/config.parser.js';
 import { editorAssets, mime } from './assets.js';
 import { readEditorEnvironment } from '../../app/env.js';
-import { mediaInputLimit, mediaProfiles, optimizeMedia } from '../../infrastructure/filesystem/media-optimize.js';
+import { mediaInputLimit, optimizeMedia } from '../../infrastructure/filesystem/media-optimize.js';
 
 type Schema = Record<string, unknown> & {
   properties?: Record<string, Schema>;
@@ -148,7 +149,9 @@ let activeMediaUploads = 0;
 async function convertMedia(request: IncomingMessage, response: ServerResponse) {
   const query = new URL(request.url ?? '/', 'http://editor.local').searchParams;
   const profile = mediaProfiles.find((item) => item === query.get('profile'));
-  if (!profile || request.headers['content-type'] !== 'application/octet-stream') {
+  const requestedFormat = query.get('format');
+  const outputFormat = imageOutputFormats.find((item) => item === requestedFormat);
+  if (!profile || (requestedFormat !== null && !outputFormat) || request.headers['content-type'] !== 'application/octet-stream') {
     request.resume();
     json(response, 415, false, 'Передайте файл и укажите назначение.');
     return;
@@ -166,7 +169,7 @@ async function convertMedia(request: IncomingMessage, response: ServerResponse) 
       json(response, 413, false, 'Исходный файл превышает 16 МиБ.');
       return;
     }
-    const result = await optimizeMedia(bytes, profile);
+    const result = await optimizeMedia(bytes, profile, outputFormat);
     response.writeHead(200, { 'Content-Type': mime.json, 'Cache-Control': 'no-store' });
     response.end(JSON.stringify(result));
   } catch (issue) {

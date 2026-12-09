@@ -32,6 +32,7 @@ carl-bot:
       - name: Starboard
         channel: news
         roles: [staff]
+        options: {stars: 5}
         settings: limit 5
     tags:
       - name: help
@@ -41,6 +42,8 @@ carl-bot:
   expect(parseConfig(serializeConfig(config, 'toml').toString(), 'toml')).toEqual(config);
   const preset = config['carl-bot']?.modules?.starboard?.[0];
   if (!preset) throw new Error('Expected Starboard preset');
+  expect(preset.options).toEqual({ stars: 5 });
+  expect(preset.settings).toBe('limit 5');
   preset.channel = 'missing';
   expect(() => materializeConfig(config)).toThrow('missing');
 });

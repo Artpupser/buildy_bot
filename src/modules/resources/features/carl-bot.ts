@@ -26,6 +26,6 @@ export async function inspectCarlBot(guild: Guild, config: Config, ledger: Ledge
   }
   if (desired.welcome) hints.push(`Приветствие: <#${channelId(config, ledger, desired.welcome.channel)}>`);
   const prepared = Object.values(desired.modules ?? {}).reduce((total, items) => total + items.length, 0);
-  if (prepared) hints.push(`Параметров для переноса: ${prepared}`);
+  if (prepared) hints.push(`Подготовлено черновиков: ${prepared}`);
   return `${hints.filter(Boolean).join(' · ') || 'Carl-bot найден'}. Настройте в панели: ${dashboard}`;
 }

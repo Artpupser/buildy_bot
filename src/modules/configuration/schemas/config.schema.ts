@@ -3,7 +3,7 @@ import { discordIdPattern } from '../../../shared/constants/discord-id.js';
 import { Locale } from 'discord.js';
 import { z } from 'zod';
 import {
-  channelKinds, channelTopicLimits, childChannelTypes, maxChannelTopicLength, slowmodeChannelTypes, staticChannelTypes,
+  boostBitrateLimits, channelKinds, channelTopicLimits, childChannelTypes, maxChannelTopicLength, slowmodeChannelTypes, staticChannelTypes,
   voiceChannelTypes, webhookChannelTypes,
 } from '../../resources/channels/channel-types.js';
 import { tenorGifUrl } from '../../../shared/utils/media-sources.js';
@@ -59,8 +59,8 @@ export const markdownFileName = /^[^/\\\p{Cc}]{1,124}\.md$/iu;
 const staticPost = z.strictObject({
   webhook: key.describe('Ключ входящего вебхука из webhooks. Он должен указывать на этот же канал.').meta({ 'x-editor-ref': 'webhooks' }),
   content: z.union([
-    z.strictObject({ text: z.string().max(200_000).describe('Текст публикации. Поддерживается Markdown Discord, Unicode, разметка пользовательских эмодзи Discord и {{emoji:ключ}} для ссылки на эмодзи из emojis. До 200 000 символов.').meta({ 'x-editor-inline-emoji': true }) }),
-    z.strictObject({ markdown: z.string().regex(markdownFileName).describe('Точное имя вложенного файла .md. Прикрепите его при вызове /builder apply.') }),
+    z.strictObject({ text: z.string().max(200_000).describe('Текст публикации. Поддерживается Markdown Discord, Unicode, разметка пользовательских эмодзи Discord и {{emoji:ключ}} для ссылки на эмодзи из emojis. До 200 000 символов.').meta({ 'x-editor-inline-emoji': true }) }).meta({ title: 'Текст в конфиге' }),
+    z.strictObject({ markdown: z.string().regex(markdownFileName).describe('Точное имя вложенного файла .md. Прикрепите его при вызове /builder apply.') }).meta({ title: 'Markdown-файл' }),
   ]).describe('Источник публикации. Укажите текст или Markdown-файл. Пустой текст допустим для публикации с медиа.'),
   media: z.array(key.meta({ 'x-editor-ref': 'static-media' })).max(10).optional().describe('Ключи вложений из static-media. Изображения показываются в посте, ссылки на звуки ведут в системный канал.'),
   gifs: z.array(tenorGif).max(10).optional().describe('Прямые GIF-ссылки Tenor для показа без загрузки в медиатеку. Суммарно в посте поддерживается до 10 медиа.'),
@@ -79,7 +79,7 @@ const channel = z.strictObject({
   }),
   nsfw: z.boolean().optional().describe('Отмечать канал как предназначенный для совершеннолетних.'),
   slowmode: z.number().int().min(0).max(21600).optional().describe('Задержка между сообщениями в секундах. 0 отключает медленный режим. Поле доступно для text, voice, stage, forum и media.').meta({ 'x-editor-visible-for': slowmodeChannelTypes }),
-  bitrate: z.number().int().min(8000).max(384000).optional().describe('Битрейт voice или stage в битах за секунду. Discord ограничивает максимальное значение по возможностям сервера.').meta({ 'x-editor-visible-for': voiceChannelTypes }),
+  bitrate: z.number().int().min(8000).max(boostBitrateLimits[3]).optional().describe('Битрейт voice или stage в битах за секунду. Discord ограничивает максимальное значение по возможностям сервера.').meta({ 'x-editor-visible-for': voiceChannelTypes }),
   'user-limit': z.number().int().min(0).max(99).optional().describe('Максимум участников в voice или stage. 0 снимает ограничение.').meta({ 'x-editor-visible-for': voiceChannelTypes }),
   'on-change': z.enum(['recreate', 'reconfig']).optional().describe('reconfig обновляет канал на месте и сохраняет историю. recreate заменяет канал при изменении и удаляет старую историю только с recreate:true. При указанном Discord ID канал всегда обновляется на месте. Категории поддерживают reconfig.'),
   tag: z.enum(channelTags).optional().describe('Уникальный на сервере тег канала. По тегу можно сослаться на канал через строку вроде @rules.'),
@@ -91,7 +91,7 @@ const guild = z.strictObject({
   name: z.string().trim().min(2).max(100).optional().describe('Название сервера, отображаемое в Discord.'),
   description: z.string().max(120).nullable().optional().describe('Описание профиля сервера. null очищает описание.'),
   icon: image.nullable().optional().describe('Значок профиля сервера. null удаляет изображение.'),
-  banner: image.nullable().optional().describe('Баннер сервера. Поддержка зависит от возможностей сервера. null удаляет баннер.'),
+  banner: image.nullable().optional().describe('Баннер сервера. Статическое изображение требует возможности BANNER, GIF — ANIMATED_BANNER. null удаляет баннер.'),
   splash: image.nullable().optional().describe('Фон приглашения на сервер. Поддержка зависит от возможностей сервера. null удаляет фон.'),
   discovery_splash: image.nullable().optional().describe('Фоновое изображение для Discovery. Поддержка зависит от возможностей сервера. null удаляет изображение.'),
   verification_level: z.number().int().min(0).max(4).optional().describe('Проверка участников. 0 — нет, 1 — подтверждённая почта, 2 — аккаунту больше 5 минут, 3 — на сервере больше 10 минут, 4 — подтверждённый телефон.'),
@@ -213,7 +213,9 @@ const carlHandoff = z.strictObject({
   roles: z.array(roleRefSchema).optional().describe('Роли из конфигурации для переноса в Carl-bot.'),
   script: z.string().max(25_000).optional().describe('Исходник TagScript для поддерживающего его поля Carl-bot. Builder не запускает команды из шаблона.'),
   embed: carlEmbed.optional(),
-  settings: z.string().max(8_000).optional().describe('Параметры или команды, которые администратор перенесёт в Carl-bot.'),
+  options: z.record(key, z.union([z.string().max(2000), z.number(), z.boolean()])).optional()
+    .describe('Значения полей выбранного модуля Carl-bot для ручной настройки через официальную панель или команду.'),
+  settings: z.string().max(8_000).optional().describe('Заметка о настройке. Содержит текст из старых черновиков и хранится вместе с полями модуля.'),
 }).describe('Одна настройка для переноса через официальную панель или команду Carl-bot.');
 const carlBot = z.strictObject({
   modules: z.partialRecord(z.enum(carlModules), z.array(carlHandoff)).optional().describe('Черновики настроек бесплатных модулей Carl-bot. Они сохраняются в экспорте Builder для ручного переноса.'),

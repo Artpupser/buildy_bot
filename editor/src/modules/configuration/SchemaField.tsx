@@ -1,10 +1,12 @@
-import { Accordion, ActionIcon, Button, Checkbox, FileButton, Group, MultiSelect, NumberInput, Paper, Select, SegmentedControl, Stack, Text, Textarea, TextInput } from '@mantine/core';
-import { IconPlus, IconTrash, IconUpload } from '@tabler/icons-react';
+import { Accordion, ActionIcon, Button, Checkbox, Group, MultiSelect, NumberInput, Paper, Select, SegmentedControl, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { IconPlus, IconTrash } from '@tabler/icons-react';
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import type { ImageOutputFormat } from '../../../../src/shared/constants/media-profiles';
 import type { Models, Schema } from '../../core/types';
 import { ColorField } from '../../shared/ColorField';
 import { DiscordPreview } from './DiscordPreview';
+import { MediaField } from './MediaField';
 import { EmojiPicker } from './EmojiPicker';
 import { labels } from './sections';
 import { alternatives, matches, record, referenceChoices, resolve, startValue } from './schema';
@@ -19,6 +21,7 @@ type Props = {
   write(path: Path, value: unknown): void;
   required?: boolean;
   label?: string;
+  mediaFormat?: ImageOutputFormat;
 };
 
 const labelFor = (key: string) => labels[key] ?? key;
@@ -47,7 +50,6 @@ export function SchemaField(props: Props) {
   const textInput = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
   const selection = useRef<[number, number]>([text.length, text.length]);
   const [key, setKey] = useState('');
-  const [uploadError, setUploadError] = useState('');
   const fields = Object.entries(schema.properties ?? {}).filter(([, field]) =>
     !field['x-editor-visible-for'] || field['x-editor-visible-for'].includes(String(object.type)));
   const item = schema.items && resolve(models, schema.items);
@@ -60,21 +62,6 @@ export function SchemaField(props: Props) {
     if (path.length === 1 && ['roles', 'channels', 'virtual-roles'].includes(String(path[0]))) set({ ...object, [key]: { ...record(initial), name: key } });
     else set({ ...object, [key]: initial });
     setKey('');
-  }
-
-  async function upload(file: File | null) {
-    if (!file) return;
-    try {
-      const profiles: Record<string, string> = { roles: 'role-icon', 'virtual-roles': 'role-icon', emojis: 'emoji', soundboard: 'soundboard', stickers: 'sticker', 'static-media': 'library' };
-      const profile = profiles[String(path[0])] ?? 'guild';
-      const response = await fetch(`/api/media/optimize?profile=${profile}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
-      });
-      const result = await response.json() as { data?: string; message?: string };
-      if (!response.ok || !result.data) throw new Error(result.message ?? 'Не удалось обработать файл.');
-      set(result.data);
-      setUploadError('');
-    } catch (error) { setUploadError(error instanceof Error ? error.message : 'Ошибка загрузки.'); }
   }
 
   function child(key: string | number, model: Schema, childValue: unknown, childRequired = false) {
@@ -159,22 +146,17 @@ export function SchemaField(props: Props) {
     {value === undefined ? <Button size="xs" variant="default" onClick={() => set(startValue(models, schema))}>Настроить</Button> :
       fields.map(([key, field]) => child(key, field, object[key], schema.required?.includes(key)))}
   </Stack>;
-  else input = <Stack gap="xs">
-    {textArea ? <Textarea label={label} ref={(node) => { textInput.current = node; }} onSelect={updateSelection} value={text} autosize minRows={2} maxRows={12}
+  else if (urls) input = <MediaField label={label} path={path} value={text} onChange={set} format={props.mediaFormat} />;
+  else input = textArea ? <Textarea label={label} ref={(node) => { textInput.current = node; }} onSelect={updateSelection} value={text} autosize minRows={2} maxRows={12}
       maxLength={schema.maxLength} onChange={(e) => set(e.currentTarget.value)} />
       : <TextInput label={label} ref={(node) => { textInput.current = node; }} onSelect={updateSelection} value={text} maxLength={schema.maxLength}
-        onChange={(e) => set(e.currentTarget.value)} />}
-    {urls && <FileButton onChange={upload} accept="image/*,audio/*,application/json">{(props) =>
-      <Button {...props} size="xs" variant="default" leftSection={<IconUpload size={15} />}>Загрузить файл</Button>}</FileButton>}
-    {uploadError && <Text c="red.4" size="xs">{uploadError}</Text>}
-
-  </Stack>;
+        onChange={(e) => set(e.currentTarget.value)} />;
 
   return <Paper withBorder p="sm">
     <Stack gap={6}>
       {!choices && nonNull.length > 1 && !(source['x-editor-ref'] || schema['x-editor-ref']) &&
         <Select label={`Формат · ${label}`} data={nonNull.map((item, index) => ({
-          value: String(index), label: Object.keys(item.properties ?? {}).join(', ') || item.type || String(index + 1),
+          value: String(index), label: item.title ?? (Object.keys(item.properties ?? {}).join(', ') || item.type || String(index + 1)),
         }))} value={String(Math.max(0, current))} onChange={(index) => {
           if (index !== null) set(startValue(models, nonNull[Number(index)]));
         }} />}
