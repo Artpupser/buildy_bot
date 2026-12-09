@@ -1,10 +1,11 @@
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DiscordAPIError, Routes } from 'discord.js';
+import { DiscordAPIError, GuildFeature, RESTJSONErrorCodes, Routes } from 'discord.js';
 import type { APIRole, Guild } from 'discord.js';
 import { zipSync } from 'fflate';
 import { expect, test, vi } from 'vitest';
+import { ApplyProgress } from '../src/core/types/apply-progress.js';
 import { Builder } from '../src/modules/builder/builder.service.js';
 import { inspectCarlBot } from '../src/modules/resources/features/carl-bot.js';
 import { packConfig, unpackConfig } from '../src/modules/configuration/config.archive.js';
@@ -203,6 +204,74 @@ roles:
       : [Routes.guildRole(guildId, roleId), Routes.channel(channelId)]);
     expect(channel.name).toBe('Новости');
     expect(role.name).toBe('Читатели');
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test.each([
+  RESTJSONErrorCodes.FeatureTemporarilyDisabledServerSide,
+  RESTJSONErrorCodes.MissingPermissions,
+])('apply isolates optional capabilities and classifies Discord rejection %d', async (errorCode) => {
+  const directory = await mkdtemp(join(tmpdir(), 'builder-capability-'));
+  const guildRow = {
+    id: guildId, name: 'Before', features: [GuildFeature.Banner, GuildFeature.Community],
+    banner: null, splash: null, discovery_splash: null,
+  };
+  const writes: [string, Record<string, unknown>][] = [];
+  const guild = { id: guildId, client: { rest: {
+    get: async (route: string) => {
+      if (route === Routes.guild(guildId)) return guildRow;
+      if (route === Routes.guildChannels(guildId)) return [];
+      if (route === Routes.guildRoles(guildId)) return [{ id: roleId, name: 'Before', managed: false, icon: null }];
+      if (route === Routes.guildWidgetSettings(guildId)) return { enabled: false, channel_id: null };
+      throw Error(route);
+    },
+    patch: async (route: string, { body }: { body: Record<string, unknown> }) => {
+      writes.push([route, Object.fromEntries(Object.entries(body).filter(([, value]) => value !== undefined))]);
+      if ('banner' in body) throw new DiscordAPIError(
+        { message: 'Unavailable', code: errorCode }, errorCode, 403, 'PATCH', 'https://discord.com/api/test', {},
+      );
+      if (route === Routes.guild(guildId)) return Object.assign(guildRow, body);
+      return body;
+    },
+  } } } as unknown as Guild;
+  const image = 'data:image/png;base64,AA==';
+  try {
+    const builder = new Builder(directory);
+    const config = builder.validate(`version: 1
+guild:
+  name: Updated server
+  splash: ${image}
+  banner: ${image}
+  discoverable: true
+  discovery_splash: ${image}
+roles:
+  readers: {id: "${roleId}", name: Updated role, icon: "${image}"}
+widget: {enabled: true, channel: null}
+`, new Map());
+    const progress = new ApplyProgress();
+    const applying = builder.apply(guild, config, false, progress);
+    const limited = errorCode === RESTJSONErrorCodes.FeatureTemporarilyDisabledServerSide;
+    if (limited) await applying;
+    else await expect(applying).rejects.toThrow('50013');
+
+    expect(writes).toEqual([
+      [Routes.guildRole(guildId, roleId), { name: 'Updated role' }],
+      [Routes.guild(guildId), { name: 'Updated server' }],
+      [Routes.guildWidgetSettings(guildId), { enabled: true, channel_id: null }],
+      [Routes.guild(guildId), { features: [GuildFeature.Banner, GuildFeature.Community, GuildFeature.Discoverable] }],
+      [Routes.guild(guildId), { banner: image }],
+      ...(limited ? [[Routes.guild(guildId), { discovery_splash: image }]] : []),
+    ]);
+    const stages = new Map(progress.stages.map((stage) => [stage.label, stage]));
+    expect(stages.get('Значки ролей')).toMatchObject({ status: 'skipped', detail: expect.stringContaining('ROLE_ICONS') });
+    expect(stages.get('Баннер сервера')).toMatchObject(limited
+      ? { status: 'skipped', detail: expect.stringContaining('40006') } : { status: 'failed' });
+    if (limited) {
+      expect(stages.get('Фон приглашения')).toMatchObject({ status: 'skipped', detail: expect.stringContaining('INVITE_SPLASH') });
+      expect(stages.get('Фон «Путешествий»')).toMatchObject({ status: 'done' });
+    }
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

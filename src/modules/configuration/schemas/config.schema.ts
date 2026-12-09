@@ -31,7 +31,7 @@ const role = z.strictObject({
   permissions: permissionsSchema.optional().describe('Права роли по именам Discord. −1 запрещает, 0 отменяет решение из шаблона, 1 разрешает. Discord хранит у серверной роли только маску разрешений.'),
   position: z.number().int().min(1).max(250).optional().describe('Порядок среди ролей с заданной позицией. Чем больше число, тем выше роль. При одинаковых значениях сохраняется текущий порядок Discord. Переставляемые роли должны находиться ниже верхней роли бота.'),
   color: hexColor.optional().describe('Цвет роли в формате #RRGGBB. Заключите значение в кавычки YAML.'),
-  icon: image.nullable().optional().describe('Значок роли в data URI Base64. Требуется доступ к значкам ролей. null удаляет значок.'),
+  icon: image.nullable().optional().describe('Значок роли в data URI Base64. Если Discord не включил значки ролей на сервере, Builder пропускает загрузку. null удаляет значок.'),
   hoist: z.boolean().optional().describe('Показывать участников с ролью отдельной группой в списке участников.'),
   mentionable: z.boolean().optional().describe('Разрешать обычным участникам упоминать эту роль.'),
 });
@@ -92,7 +92,7 @@ const guild = z.strictObject({
   description: z.string().max(120).nullable().optional().describe('Описание профиля сервера. null очищает описание.'),
   icon: image.nullable().optional().describe('Значок профиля сервера. null удаляет изображение.'),
   banner: image.nullable().optional().describe('Баннер сервера. Статическое изображение требует возможности BANNER, GIF — ANIMATED_BANNER. null удаляет баннер.'),
-  splash: image.nullable().optional().describe('Фон приглашения на сервер. Поддержка зависит от возможностей сервера. null удаляет фон.'),
+  splash: image.nullable().optional().describe('Фон приглашения на сервер. Builder пропускает загрузку, если Discord не включил INVITE_SPLASH. null удаляет фон.'),
   discovery_splash: image.nullable().optional().describe('Фоновое изображение для Discovery. Поддержка зависит от возможностей сервера. null удаляет изображение.'),
   verification_level: z.number().int().min(0).max(4).optional().describe('Проверка участников. 0 — нет, 1 — подтверждённая почта, 2 — аккаунту больше 5 минут, 3 — на сервере больше 10 минут, 4 — подтверждённый телефон.'),
   default_message_notifications: z.union([z.literal(0), z.literal(1)]).optional().describe('Уведомления по умолчанию. 0 — все сообщения, 1 — только упоминания.'),

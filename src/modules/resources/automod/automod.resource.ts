@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { Routes, SnowflakeUtil } from 'discord.js';
 import type { APIAutoModerationRule, Guild } from 'discord.js';
 import type { Config } from '../../configuration/schemas/config.schema.js';
-import { withDiscordPermissions } from '../../../infrastructure/discord/adapters/discord-permissions.js';
+import { tryDiscordFeature } from '../../../infrastructure/discord/adapters/discord-permissions.js';
 import type { Ledger } from '../../state/state.service.js';
 import { auditReason } from '../../../shared/constants/audit.js';
 import { communityPermissionHint } from '../../../shared/constants/permission-hints.js';
@@ -33,6 +33,7 @@ export async function applyAutoMod(guild: Guild, rules: NonNullable<Config['auto
   const live = await fetchAutoMod(guild);
   const current = live.filter((rule) => !isDefaultAutoModRule(rule));
   const defaults = live.filter(isDefaultAutoModRule);
+  const skipped: string[] = [];
   for (const [key, spec] of Object.entries(rules)) {
     const saved = ledger.find('automod', key, current, (entry) => entry.id, (entry) => entry.name === spec.name);
     const baseline = saved ? undefined : ledger.find('automod', key, defaults, (entry) => entry.id,
@@ -46,7 +47,7 @@ export async function applyAutoMod(guild: Guild, rules: NonNullable<Config['auto
         case 1: return { type: action.type, metadata: { custom_message: action.custom_message } };
         case 2: return { type: action.type, metadata: { channel_id: channel(action.channel) } };
         case 3: return { type: action.type, metadata: { duration_seconds: action.duration_seconds } };
-        case 4: return { type: action.type };
+        default: return { type: action.type };
       }
     });
     const body = {
@@ -65,7 +66,7 @@ export async function applyAutoMod(guild: Guild, rules: NonNullable<Config['auto
       continue;
     }
     const operation = saved ? 'изменение' : 'создание';
-    const rule = await withDiscordPermissions(`${operation} правила AutoMod «${key}»`, communityPermissionHint,
+    const attempt = await tryDiscordFeature(`${operation} правила AutoMod «${key}»`, communityPermissionHint,
       () => (saved
         ? rest.patch(Routes.guildAutoModerationRule(guild.id, saved.id), { body, reason: auditReason })
         : rest.post(Routes.guildAutoModerationRules(guild.id), {
@@ -78,7 +79,13 @@ export async function applyAutoMod(guild: Guild, rules: NonNullable<Config['auto
             exempt_roles: body.exempt_roles ?? baseline?.exempt_roles,
           },
         })) as Promise<APIAutoModerationRule>);
+    if (attempt.skipped !== undefined) {
+      skipped.push(`«${key}»: ${attempt.skipped}`);
+      continue;
+    }
+    const rule = attempt.result;
     if (!saved) current.push(rule);
     await ledger.bind('automod', key, rule.id);
   }
+  return skipped.length ? skipped.join(' ') : undefined;
 }

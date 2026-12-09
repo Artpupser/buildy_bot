@@ -1,7 +1,8 @@
 import { Routes } from 'discord.js';
 import type { Guild } from 'discord.js';
+import type { Operation } from '../../../core/contracts/operation.interface.js';
 import type { Config } from '../../configuration/schemas/config.schema.js';
-import { withDiscordPermissions } from '../../../infrastructure/discord/adapters/discord-permissions.js';
+import { tryDiscordFeature } from '../../../infrastructure/discord/adapters/discord-permissions.js';
 import type { Ledger } from '../../state/state.service.js';
 import { channelId } from '../channels/channel.resource.js';
 import { lookupId } from '../../state/resource-bindings.js';
@@ -14,9 +15,12 @@ export function communitySettingsSteps(guild: Guild, config: Config, ledger: Led
   const rest = guild.client.rest;
   const channel = (ref: string) => channelId(config, ledger, ref);
   const role = (ref: string) => lookupId(ledger, 'roles', ref);
-  const steps: { label: string; run: () => Promise<string | void> }[] = [];
-  const add = (label: string, run: () => Promise<string | void>) => {
-    steps.push({ label, run: () => withDiscordPermissions(label, communityPermissionHint, run) });
+  const steps: Pick<Operation, 'label' | 'run'>[] = [];
+  const add = (label: string, run: Operation['run']) => {
+    steps.push({ label, run: async () => {
+      const attempt = await tryDiscordFeature(label, communityPermissionHint, run);
+      return attempt.skipped ?? attempt.result;
+    } });
   };
   const { widget, 'welcome-screen': welcome, onboarding, incidents, automod } = config;
   if (widget) add('Виджет', () => applyWidget(guild, {

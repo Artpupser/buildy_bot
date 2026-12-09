@@ -7,7 +7,9 @@ import { createRoleResolver } from './role-resolver.js';
 import { permissionMasks } from '../permissions/permission-masks.js';
 import type { Ledger } from '../../state/state.service.js';
 import { auditReason } from '../../../shared/constants/audit.js';
-import { withDiscordPermissions } from '../../../infrastructure/discord/adapters/discord-permissions.js';
+import { tryDiscordFeature, withDiscordPermissions } from '../../../infrastructure/discord/adapters/discord-permissions.js';
+
+import { missingDiscordFeature } from '../../../infrastructure/discord/capabilities.js';
 
 const rolePermissionHint = 'Проверьте право «Управлять ролями» и поставьте верхнюю роль бота выше управляемых ролей. Бот может выдавать только те права, которые есть у него самого.';
 
@@ -48,7 +50,7 @@ async function applyRoleOrder(guild: Guild, roles: APIRole[], requested: Readonl
   }
 }
 
-export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, roles: APIRole[], features: readonly string[]) {
+export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, roles: APIRole[]) {
   const rest = guild.client.rest;
   const route = Routes.guildRoles(guild.id);
   const resolver = createRoleResolver(config['virtual-roles']);
@@ -70,10 +72,6 @@ export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, r
   for (const [key, entry] of desired) {
     const current = ledger.find('roles', key, roles.filter((role) => !role.managed && role.id !== guild.id),
       (role) => role.id, (role) => role.name === entry.name, entry.id);
-    const icon = changedRoleIcon(entry.icon, current?.icon);
-    if (icon && !features.includes(GuildFeature.RoleIcons)) {
-      throw new Error(`Не удалось настроить значок роли «${key}»: Discord не включил возможность ROLE_ICONS на сервере.`);
-    }
     const { permissions } = entry;
     const primaryColor = entry.color === undefined ? undefined : Number.parseInt(entry.color.slice(1), 16);
     const colors = primaryColor === undefined ? undefined : {
@@ -82,7 +80,7 @@ export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, r
     };
     const body = {
       name: entry.name, permissions: permissions === undefined ? undefined : permissionMasks(permissions).allow,
-      colors, icon, hoist: entry.hoist, mentionable: entry.mentionable,
+      colors, hoist: entry.hoist, mentionable: entry.mentionable,
     };
     let role: APIRole;
     if (!current) {
@@ -96,7 +94,6 @@ export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, r
         name: role.name !== body.name ? body.name : undefined,
         permissions: role.permissions !== body.permissions ? body.permissions : undefined,
         colors: primaryColor !== (role.colors?.primary_color ?? role.color) ? body.colors : undefined,
-        icon: body.icon,
         hoist: role.hoist !== body.hoist ? body.hoist : undefined,
         mentionable: role.mentionable !== body.mentionable ? body.mentionable : undefined,
       };
@@ -112,6 +109,34 @@ export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, r
     const current = created ? await rest.get(route) as APIRole[] : roles;
     await applyRoleOrder(guild, current, requested);
   }
+}
+
+export function configuredRoleIcons(config: Config) {
+  const resolver = createRoleResolver(config['virtual-roles']);
+  return Object.entries(config.roles ?? {}).flatMap(([key, spec]) => {
+    const { icon } = resolver.merge(spec);
+    return icon === undefined ? [] : [{ key, icon }];
+  });
+}
+
+export async function applyRoleIcons(guild: Guild, icons: ReturnType<typeof configuredRoleIcons>, ledger: Ledger,
+  roles: APIRole[], features: readonly string[]) {
+  const skipped: string[] = [];
+  for (const { key, icon } of icons) {
+    const role = roles.find(({ id }) => id === ledger.id('roles', key));
+    if (!role) throw new Error(`Не найдена роль «${key}» для настройки значка.`);
+    const value = changedRoleIcon(icon, role.icon);
+    if (value === undefined) continue;
+    const missing = value === null ? undefined : missingDiscordFeature(features, GuildFeature.RoleIcons);
+    if (missing) {
+      skipped.push(`«${key}»: ${missing}`);
+      continue;
+    }
+    const attempt = await tryDiscordFeature(`настройка значка роли «${key}»`, rolePermissionHint,
+      () => guild.client.rest.patch(Routes.guildRole(guild.id, role.id), { body: { icon: value }, reason: auditReason }));
+    if (attempt.skipped) skipped.push(`«${key}»: ${attempt.skipped}`);
+  }
+  return skipped.length ? skipped.join(' ') : undefined;
 }
 
 function changedRoleIcon(icon: string | null | undefined, current: string | null | undefined) {

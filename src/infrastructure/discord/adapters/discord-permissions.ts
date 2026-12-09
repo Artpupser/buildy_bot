@@ -18,3 +18,14 @@ export async function withDiscordPermissions<T>(operation: string, hint: string,
     throw new Error(`Discord отклонил операцию «${operation}» (50013). ${hint}`, { cause: error });
   }
 }
+
+export function tryDiscordFeature<T>(operation: string, hint: string, run: () => Promise<T>) {
+  return withDiscordPermissions(operation, hint, async (): Promise<{ result: T; skipped?: never } | { result?: never; skipped: string }> => {
+    try {
+      return { result: await run() };
+    } catch (error) {
+      if (!hasDiscordErrorCode(error, RESTJSONErrorCodes.FeatureTemporarilyDisabledServerSide)) throw error;
+      return { skipped: 'Discord временно отключил возможность или её требования не выполнены (40006).' };
+    }
+  });
+}

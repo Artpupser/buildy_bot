@@ -4,22 +4,23 @@ import { inspectionStage, migrationStage } from '../../core/types/apply-progress
 import type { Operation } from '../../core/contracts/operation.interface.js';
 import { readGuildSnapshot } from '../snapshots/snapshot.service.js';
 import { channelTopicLimits, maxChannelTopicLength } from '../resources/channels/channel-types.js';
+import { guildImageFields } from '../configuration/schemas/config.schema.js';
 import type { Config } from '../configuration/schemas/config.schema.js';
 import { inspectCarlBot } from '../resources/features/carl-bot.js';
 import { planMigrations } from '../configuration/migrations/guild-migrations.js';
-import { applyExpressions } from '../resources/stickers/expressions.resource.js';
+import { applySoundboard, applyStickers } from '../resources/stickers/expressions.resource.js';
 import { applyGuildEmojis } from '../resources/emojis/emoji.resource.js';
 import type { RenderInlineEmoji } from '../resources/emojis/inline-emoji.js';
-import { applyGuildSettings } from '../resources/settings/guild-settings.js';
+import { applyGuildImage, applyGuildSettings } from '../resources/settings/guild-settings.js';
 import { communitySettingsSteps } from '../resources/settings/community.js';
 import { enableDiscovery } from '../resources/features/discovery.js';
 import type { Ledger } from '../state/state.service.js';
 import { publishStatic } from '../resources/webhooks/post.resource.js';
 import { applyChannels, deleteGuildChannel } from '../resources/channels/channel.resource.js';
-import { applyRoles } from '../resources/roles/role.resource.js';
+import { applyRoleIcons, applyRoles, configuredRoleIcons } from '../resources/roles/role.resource.js';
 import type { ChannelRow } from '../../shared/types/channel-row.js';
 
-import { discoveryPreference } from '../../infrastructure/discord/capabilities.js';
+import { discoveryPreference, guildImageLabels } from '../../infrastructure/discord/capabilities.js';
 
 function renderChannelTopics(config: Config, renderEmoji: RenderInlineEmoji) {
   const topics = new Map<string, string | null>();
@@ -60,9 +61,9 @@ export function createGuildReconciliation(guild: Guild, config: Config, ledger: 
   const community = communitySettingsSteps(guild, config, ledger);
   const hasEntries = (entries?: object) => entries !== undefined && Object.keys(entries).length > 0;
   const roles = config.everyone || hasEntries(config.roles);
+  const icons = configuredRoleIcons(config);
   const emojis = hasEntries(config.emojis);
   const layout = config.guild || hasEntries(config.channels);
-  const expressions = hasEntries(config.stickers) || hasEntries(config.soundboard);
   const posts = config.webhooks || config['static-media'] || config['system-channels'] ||
     Object.values(config.channels ?? {}).some((channel) => channel.static !== undefined);
   const replacements = recreate || hasEntries(ledger.data.replacements);
@@ -70,7 +71,7 @@ export function createGuildReconciliation(guild: Guild, config: Config, ledger: 
   const labels = {
     carl: 'Carl-bot',
     roles: 'Роли и права доступа', emojis: 'Эмодзи',
-    layout: 'Каналы, профиль и настройки сервера', expressions: 'Стикеры и звуковая панель',
+    layout: 'Каналы, профиль и настройки сервера',
     posts: 'Посты, вебхуки и медиа', replacements: 'Удаление заменённых каналов', discovery: 'Путешествия',
   };
 
@@ -88,19 +89,35 @@ export function createGuildReconciliation(guild: Guild, config: Config, ledger: 
     const migrations = planMigrations(guild.id, config, ledger, snapshot);
     await ledger.migrate(migrations, persist ? config : undefined);
   });
-  if (roles) append('roles', labels.roles, () => applyRoles(guild, config, ledger, snapshot.roles, snapshot.current.features));
+  if (roles) append('roles', labels.roles, () => applyRoles(guild, config, ledger, snapshot.roles));
+  if (icons.length) append('role-icons', 'Значки ролей', () => applyRoleIcons(guild, icons, ledger, snapshot.roles, snapshot.current.features));
   append('emojis', labels.emojis, async () => { renderEmoji = await applyGuildEmojis(guild, config, ledger); }, emojis);
   append('layout', labels.layout, async () => {
     updated = layout ? await applyGuildLayout(guild, config, ledger, snapshot.channels, snapshot.current,
       renderChannelTopics(config, renderEmoji), recreate) : snapshot.current;
   }, Boolean(layout));
-  if (expressions) append('expressions', labels.expressions, () => applyExpressions(guild, config, ledger));
-  for (const [index, stage] of community.entries()) append('community-' + index, stage.label, stage.run);
+  const { stickers, soundboard } = config;
+  if (stickers && hasEntries(stickers)) append('stickers', 'Стикеры', () => applyStickers(guild, stickers, ledger));
+  if (soundboard && hasEntries(soundboard)) append('soundboard', 'Звуковая панель', () => applySoundboard(guild, soundboard, ledger));
+  for (const [index, stage] of community.entries()) append(`community-${index}`, stage.label, stage.run);
   if (posts) append('posts', labels.posts, () => publishStatic(guild, config, ledger, renderEmoji));
   if (replacements) append('replacements', labels.replacements, async () => {
     removed = await removeReplacedChannels(guild, ledger, recreate);
   });
-  if (discovery) append('discovery', labels.discovery, () => enableDiscovery(guild, config.guild, updated));
+  if (discovery) append('discovery', labels.discovery, async () => {
+    const result = await enableDiscovery(guild, config.guild, updated);
+    updated = result.current;
+    return result.skipped;
+  });
+  for (const field of guildImageFields) {
+    const value = config.guild?.[field];
+    if (value === undefined) continue;
+    append(`guild-image-${field}`, guildImageLabels[field], async () => {
+      const result = await applyGuildImage(guild, field, value, updated);
+      updated = result.current;
+      return result.skipped;
+    });
+  }
   if (config['carl-bot']) append('carl-bot', labels.carl, () => inspectCarlBot(guild, config, ledger));
   return { operations, result: () => ({ removed }) };
 }
