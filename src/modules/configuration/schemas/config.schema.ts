@@ -168,6 +168,7 @@ export const guildChannelFields = [
 export const guildImageFields = ['icon', 'banner', 'splash', 'discovery_splash'] as const;
 export const mutableFeatures = ['COMMUNITY', 'DISCOVERABLE', 'INVITES_DISABLED', 'RAID_ALERTS_DISABLED'] as const;
 
+const maxOnboardingPrompts = 15;
 const onboardingOption = z.strictObject({
   title: z.string().min(1).max(100).describe('Название варианта ответа.'),
   description: z.string().max(100).nullable().optional().describe('Краткое пояснение варианта ответа. null очищает текст.'),
@@ -186,7 +187,9 @@ const onboarding = z.strictObject({
     required: z.boolean().describe('Требовать ответа, чтобы пройти онбординг.'),
     'in-onboarding': z.boolean().describe('Показывать вопрос при входе. При false вопрос доступен через Каналы и роли.'),
     options: z.array(onboardingOption).min(1).describe('Варианты ответа и связанные каналы или роли.'),
-  })).optional().describe('Вопросы для новых участников и для раздела Каналы и роли.'),
+  })).max(maxOnboardingPrompts, {
+    error: `Допускается не более ${maxOnboardingPrompts} вопросов суммарно до входа и в разделе «Каналы и роли».`,
+  }).optional().describe('Вопросы для новых участников и для раздела «Каналы и роли». Лимит общий для обеих групп.'),
   guide: z.strictObject({
     welcome: z.string().min(1).optional().describe('Приветствие в Путеводителе по серверу.'),
     tasks: z.array(z.strictObject({

@@ -131,7 +131,12 @@ export function SchemaField(props: Props) {
         data={withValues(entries, values).filter(({ value }) => !hidden(value))}
         onChange={(next) => set([...next, ...values.filter(hidden)])} />;
     } else input = <Stack gap="xs">
-      <Text fw={600} size="sm">{label}</Text>
+      <Group gap="xs">
+        <Text fw={600} size="sm">{label}</Text>
+        {schema.maxItems !== undefined && <Text size="xs" c={array.length > schema.maxItems ? 'red.4' : 'dimmed'}>
+          {array.length} / {schema.maxItems}
+        </Text>}
+      </Group>
       {array.map((entry, index) => <Group key={String([...path, index])} align="start" wrap="nowrap">
         <Stack style={{ flex: 1 }}>{child(index, item, entry, true)}</Stack>
         {source['x-editor-reorderable'] && <Group gap={2} wrap="nowrap">
@@ -148,7 +153,9 @@ export function SchemaField(props: Props) {
         </Group>}
         <ActionIcon color="red" variant="subtle" aria-label="Удалить элемент" onClick={() => set(array.filter((_, n) => n !== index))}><IconTrash size={16} /></ActionIcon>
       </Group>)}
-      <Button variant="light" size="xs" leftSection={<IconPlus size={14} />} onClick={() => set([...array, startValue(models, item)])}>Добавить элемент</Button>
+      <Button variant="light" size="xs" leftSection={<IconPlus size={14} />}
+        disabled={schema.maxItems !== undefined && array.length >= schema.maxItems}
+        onClick={() => set([...array, startValue(models, item)])}>Добавить элемент</Button>
     </Stack>;
   } else if (schema.type === 'object' && schema.additionalProperties) input = <Stack gap="xs">
     <Text fw={600} size="sm">{label}</Text>

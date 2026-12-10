@@ -603,3 +603,17 @@ server-hub:
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('configuration accepts 15 onboarding prompts and rejects a 16th across both groups', () => {
+  const withPrompts = (count: number) => JSON.stringify({
+    version: 1,
+    onboarding: {
+      prompts: Array.from({ length: count }, (_, index) => ({
+        title: `Question ${index + 1}`, type: 0, 'single-select': true,
+        required: false, 'in-onboarding': index % 2 === 0, options: [{ title: 'Answer' }],
+      })),
+    },
+  });
+  expect(parseConfig(withPrompts(15), 'json').onboarding?.prompts).toHaveLength(15);
+  expect(() => parseConfig(withPrompts(16), 'json')).toThrow('onboarding.prompts — Допускается не более 15 вопросов');
+});
