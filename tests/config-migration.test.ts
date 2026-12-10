@@ -10,6 +10,7 @@ import { Builder } from '../src/modules/builder/builder.service.js';
 import { renderDiscordMarkdown } from '../editor/src/modules/configuration/discord-markdown';
 import { channelOptions, exportChannelOptions } from '../src/modules/resources/channels/channel-options.js';
 import { createPostChannelLookup, rewritePostChannels } from '../src/modules/resources/channels/post-channel-references.js';
+import { applyRoleOrder, orderedGuildRoles } from '../src/modules/resources/roles/role.resource.js';
 import { publishStatic } from '../src/modules/resources/webhooks/post.resource.js';
 import { inspectCarlBot } from '../src/modules/resources/features/carl-bot.js';
 import { packConfig, unpackConfig } from '../src/modules/configuration/config.archive.js';
@@ -494,7 +495,7 @@ test('plan reads and validates the same migration without editing Discord or sav
     const plan = await new Builder(directory).plan(guild, configAttachments, false);
     expect(plan.migrations).toBe(2);
     expect(plan.stages).toEqual([
-      'Чтение настроек Discord', 'Миграция каналов и ролей', 'Роли и права доступа', 'Каналы, профиль и настройки сервера',
+      'Чтение настроек Discord', 'Миграция каналов и ролей', 'Роли и права доступа', 'Порядок ролей', 'Каналы, профиль и настройки сервера',
     ]);
     expect(readRoutes).toEqual([Routes.guild(guildId), Routes.guildRoles(guildId), Routes.guildChannels(guildId)]);
     expect(await readdir(directory)).toEqual([]);
@@ -616,4 +617,43 @@ test('configuration accepts 15 onboarding prompts and rejects a 16th across both
   });
   expect(parseConfig(withPrompts(15), 'json').onboarding?.prompts).toHaveLength(15);
   expect(() => parseConfig(withPrompts(16), 'json')).toThrow('onboarding.prompts — Допускается не более 15 вопросов');
+});
+
+test('role ordering uses Discord ties and groups only editable roles outside the config at the bottom', async () => {
+  const [outside, group, newer, older, integration, top, protectedOutside] =
+    [70, 60, 50, 40, 30, 20, 10].map((n) => String(123456789012345600n + BigInt(n)));
+  const bot = '623456789012345678';
+  let roles = [
+    { id: guildId, position: 0 },
+    { id: older, position: 1 },
+    { id: group, position: 1 },
+    { id: newer, position: 1 },
+    { id: integration, position: 2, managed: true },
+    { id: outside, position: 2 },
+    { id: top, position: 3, name: 'buildy', managed: true },
+    { id: protectedOutside, position: 4 },
+  ] as APIRole[];
+  const patch = vi.fn(async (_route: string, { body }: { body: { id: string; position: number }[] }) => {
+    expect(body.every(({ id, position }) => ![guildId, integration, top, protectedOutside].includes(id)
+      && position > 0 && position < 3)).toBe(true);
+    roles = roles.map((role) => ({ ...role, position: body.find(({ id }) => id === role.id)?.position ?? role.position }));
+    return roles;
+  });
+  const guild = { id: guildId, client: { user: { id: bot }, rest: {
+    get: async (route: string) => {
+      if (route === Routes.guildRoles(guildId)) return roles;
+      if (route === Routes.guildMember(guildId, bot)) return { roles: [top] };
+      throw Error(route);
+    },
+    patch,
+  } } } as unknown as Guild;
+  const ledger = new Ledger({
+    version: 1, bindings: { roles: { newer, group } }, posts: {}, replacements: {},
+  }, async () => {});
+  const requested = new Map([['newer', 1], ['group', undefined]]);
+  expect(await applyRoleOrder(guild, requested, ledger)).toBeUndefined();
+  expect(orderedGuildRoles(roles, guildId).filter(({ id }) => [older, outside, group, newer].includes(id))
+    .map(({ id }) => id)).toEqual([older, outside, group, newer]);
+  expect(await applyRoleOrder(guild, requested, ledger)).toBeUndefined();
+  expect(patch).toHaveBeenCalledTimes(1);
 });

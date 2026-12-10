@@ -21,45 +21,64 @@ export function orderedGuildRoles(roles: readonly APIRole[], guildId: string): A
 
 export function configuredRoleOrder(config: Config) {
   const resolver = createRoleResolver(config['virtual-roles']);
-  return new Map(Object.entries(config.roles ?? {}).flatMap(([key, spec]) => {
-    const { position } = resolver.merge(spec);
-    return position === undefined ? [] : [[key, position] as const];
-  }));
+  return new Map(Object.entries(config.roles ?? {}).map(([key, spec]) => [key, resolver.merge(spec).position]));
 }
 
-export async function applyRoleOrder(guild: Guild, order: ReadonlyMap<string, number>, ledger: Ledger) {
+function arrangeEditableRoles(roles: readonly APIRole[], requested: ReadonlyMap<string, number | undefined>) {
+  const outside = roles.filter(({ id }) => !requested.has(id));
+  const configured = roles.filter(({ id }) => requested.has(id));
+  const ranked = configured.flatMap((role) => {
+    const position = requested.get(role.id);
+    return position === undefined ? [] : [{ role, position }];
+  }).sort((left, right) => left.position - right.position).values();
+  return [...outside, ...configured.map((role) => requested.get(role.id) === undefined ? role : ranked.next().value?.role ?? role)];
+}
+
+function targetRolePositions(current: readonly APIRole[], desired: readonly APIRole[], ceiling: number) {
+  const positions = current.map(({ position }) => position);
+  if (new Set(positions).size === positions.length && positions.every((position) => position >= 1)) return positions;
+  if (desired.length < ceiling) return desired.map((_, index) => index + 1);
+  let position = 1;
+  return desired.map((role, index) => {
+    const previous = desired[index - 1];
+    if (previous && BigInt(previous.id) < BigInt(role.id)) position++;
+    return position < ceiling ? position : undefined;
+  });
+}
+
+export async function applyRoleOrder(guild: Guild, order: ReadonlyMap<string, number | undefined>, ledger: Ledger) {
   const rest = guild.client.rest;
   const route = Routes.guildRoles(guild.id);
-  const requested = new Map([...order].map(([key, position]) => [ledger.id('roles', key), position]));
-  const roles = await rest.get(route) as APIRole[];
-  const ordered = orderedGuildRoles(roles, guild.id);
-  const current = ordered.flatMap((role, index) => {
-    const position = requested.get(role.id);
-    return position === undefined ? [] : [{ role, index, position }];
-  });
-  const desired = current.toSorted((left, right) => left.position - right.position);
-  const matches = (live: readonly APIRole[]) => {
+  const requested = new Map([...order].flatMap(([key, position]) => {
+    const id = ledger.id('roles', key);
+    return id ? [[id, position] as const] : [];
+  }));
+  const ordered = orderedGuildRoles(await rest.get(route) as APIRole[], guild.id);
+  const candidates = ordered.filter((role) => !role.managed && role.id !== guild.id);
+  const sameOrder = (left: readonly APIRole[], right: readonly APIRole[]) =>
+    left.length === right.length && left.every(({ id }, index) => id === right[index]?.id);
+  const allConfiguredInOrder = (live: readonly APIRole[]) => {
     const configured = live.filter(({ id }) => requested.has(id));
-    return configured.length === order.size && desired.every(({ role }, index) => configured[index]?.id === role.id);
+    return configured.length === order.size && sameOrder(configured, arrangeEditableRoles(configured, requested));
   };
-  if (matches(ordered)) return;
+  if (sameOrder(candidates, arrangeEditableRoles(candidates, requested)) && allConfiguredInOrder(ordered)) return;
 
   const member = await rest.get(Routes.guildMember(guild.id, guild.client.user.id)) as APIGuildMember;
   const boundary = ordered.findLastIndex((role) => member.roles.includes(role.id));
   const top = ordered[boundary];
   if (!top) return 'Не удалось определить верхнюю роль бота.';
-  const editable = current.filter(({ role, index }) => !role.managed && index < boundary && role.position < top.position);
-  const editableIds = new Set(editable.map(({ role }) => role.id));
-  const arranged = desired.filter(({ role }) => editableIds.has(role.id));
+
+  const editable = ordered.slice(0, boundary)
+    .filter((role) => role.id !== guild.id && !role.managed && role.position < top.position);
+  const arranged = arrangeEditableRoles(editable, requested);
   const restricted = `Часть порядка недоступна для роли бота «${top.name}».`;
-  if (arranged.every(({ role }, index) => editable[index]?.role.id === role.id)) return restricted;
-  const positions = editable.map(({ role }) => role.position);
-  const targets = new Set(positions).size === positions.length ? positions : editable.map(({ index }) => index);
-  if (targets.some((position) => position < 1 || position >= top.position)) return restricted;
-  const moves = arranged.flatMap(({ role }, index) => {
+  if (sameOrder(arranged, editable)) return allConfiguredInOrder(ordered) ? undefined : restricted;
+
+  const targets = targetRolePositions(editable, arranged, top.position);
+  if (targets.includes(undefined)) return `Discord не предоставил достаточно позиций ниже роли «${top.name}» для заданного порядка.`;
+  const moves = arranged.flatMap((role, index) => {
     const position = targets[index];
-    return position === undefined || (editable[index]?.role.id === role.id && role.position === position)
-      ? [] : [{ id: role.id, position }];
+    return position === undefined || position === role.position ? [] : [{ id: role.id, position }];
   });
 
   const applied = await withDiscordPermissions(`перестановка ролей ниже «${top.name}»`, rolePermissionHint, async () => {
@@ -71,7 +90,11 @@ export async function applyRoleOrder(guild: Guild, order: ReadonlyMap<string, nu
     }
   });
   if (!applied) return `Discord отклонил перестановку ниже «${top.name}» (50013).`;
-  if (!matches(orderedGuildRoles(applied, guild.id))) return 'Discord сохранил доступные позиции, но итоговый порядок отличается от конфигурации.';
+  const live = orderedGuildRoles(applied, guild.id);
+  const editableIds = new Set(editable.map(({ id }) => id));
+  if (!sameOrder(live.filter(({ id }) => editableIds.has(id)), arranged) || !allConfiguredInOrder(live)) {
+    return 'Discord сохранил доступные позиции, но итоговый порядок отличается от конфигурации.';
+  }
 }
 
 export async function applyRoles(guild: Guild, config: Config, ledger: Ledger, roles: APIRole[]) {

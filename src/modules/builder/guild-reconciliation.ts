@@ -93,7 +93,7 @@ export function createGuildReconciliation(guild: Guild, config: Config, ledger: 
     await ledger.migrate(migrations, persist ? config : undefined);
   });
   if (roles) append('roles', labels.roles, () => applyRoles(guild, config, ledger, snapshot.roles));
-  if (roleOrder.size > 1) append('role-order', 'Порядок ролей', () => applyRoleOrder(guild, roleOrder, ledger));
+  if (roleOrder.size) append('role-order', 'Порядок ролей', () => applyRoleOrder(guild, roleOrder, ledger));
   if (icons.length) append('role-icons', 'Значки ролей', () => applyRoleIcons(guild, icons, ledger, snapshot.roles, snapshot.current.features));
   append('emojis', labels.emojis, async () => { renderEmoji = await applyGuildEmojis(guild, config, ledger); }, emojis);
   append('layout', labels.layout, async () => {
