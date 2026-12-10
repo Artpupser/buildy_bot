@@ -1,7 +1,7 @@
 import type { Config } from './schemas/config.schema.js';
-import { afkChannelTypes, guildChannelFields, systemChannelTypes } from './schemas/config.schema.js';
+import { afkChannelTypes, channelConfigSchema, guildChannelFields, systemChannelTypes } from './schemas/config.schema.js';
 import { fileLimit } from '../../shared/constants/limits.js';
-import { channelTopicLimits, maxChannelTopicLength, staticChannelTypes, supportsChannelType, webhookChannelTypes, slowmodeChannelTypes, voiceChannelTypes } from '../resources/channels/channel-types.js';
+import { channelTopicLimits, maxChannelTopicLength, staticChannelTypes, supportsChannelType, webhookChannelTypes } from '../resources/channels/channel-types.js';
 import type { ChannelKind } from '../resources/channels/channel-types.js';
 import { createRoleResolver } from '../resources/roles/role-resolver.js';
 import { rewriteServerEmoji } from '../resources/emojis/inline-emoji.js';
@@ -45,6 +45,11 @@ export function materializeConfig(config: Config, markdown?: ReadonlyMap<string,
       return '';
     });
   };
+  const emojiRef = (ref?: string | null) => {
+    if (ref?.startsWith('@emoji:') && !Object.hasOwn(config.emojis ?? {}, ref.slice(7))) {
+      throw new Error('Не объявлен эмодзи «' + ref.slice(7) + '».');
+    }
+  };
   const channelSpecs = Object.entries(config.channels ?? {});
   for (const [id, entry] of channelSpecs) {
     if (entry.tag && tags.has(entry.tag)) throw new Error(`Тег «${entry.tag}» указан у нескольких каналов.`);
@@ -55,12 +60,27 @@ export function materializeConfig(config: Config, markdown?: ReadonlyMap<string,
     }
     const topicLimit = channelTopicLimits[entry.type];
     const ordinaryText = supportsChannelType(staticChannelTypes, entry.type);
-    const slowmode = supportsChannelType(slowmodeChannelTypes, entry.type);
-    const voice = supportsChannelType(voiceChannelTypes, entry.type);
-    if ((topicLimit === undefined && entry.topic !== undefined) || (entry.topic?.length ?? 0) > (topicLimit ?? maxChannelTopicLength)
-        || (!slowmode && entry.slowmode !== undefined) || (!voice && (entry.bitrate !== undefined || entry['user-limit'] !== undefined))) {
-      throw new Error(`Канал «${id}» содержит поля, несовместимые с его типом.`);
+    if ((entry.topic?.length ?? 0) > (topicLimit ?? maxChannelTopicLength)) {
+      throw new Error(`Тема канала «${id}» превышает допустимую длину.`);
     }
+    for (const [field, schema] of Object.entries(channelConfigSchema.shape)) {
+      const value = entry[field as keyof typeof entry];
+      if (value === undefined) continue;
+      const metadata = schema.meta();
+      const types = metadata?.['x-editor-visible-for'] as readonly string[] | undefined;
+      const max = (metadata?.['x-editor-max-by-type'] as Record<string, number> | undefined)?.[entry.type];
+      if ((types && !types.includes(entry.type)) ||
+          (max !== undefined && typeof value === 'number' && value > max && field !== 'bitrate')) {
+        throw new Error(`Поле «${field}» канала «${id}» несовместимо с его типом ${entry.type}.`);
+      }
+    }
+    const postTags = new Set<string>();
+    for (const tag of entry['post-tags'] ?? []) {
+      if (tag.id && postTags.has(tag.id)) throw new Error(`ID тега «${tag.id}» указан дважды в канале «${id}».`);
+      if (tag.id) postTags.add(tag.id);
+      emojiRef(tag.emoji);
+    }
+    emojiRef(entry['post-reaction']);
     if (entry.topic) checkInlineEmoji(entry.topic, `теме канала «${id}»`);
     for (const [ref, policy] of Object.entries(entry.overwrites ?? {})) {
       if (ref !== '@everyone') roleRef(ref);
@@ -96,12 +116,15 @@ export function materializeConfig(config: Config, markdown?: ReadonlyMap<string,
     const ref = config.guild?.[field];
     if (ref) declaredChannel(ref, field === 'afk_channel_id' ? afkChannelTypes : systemChannelTypes);
   }
-  const emojiRef = (ref?: string | null) => {
-    if (ref?.startsWith('@emoji:') && !Object.hasOwn(config.emojis ?? {}, ref.slice(7))) {
-      throw new Error('Не объявлен эмодзи «' + ref.slice(7) + '».');
-    }
-  };
   if (config.widget?.channel) declaredChannel(config.widget.channel);
+  const hub = config['server-hub'];
+  if (hub?.channel) declaredChannel(hub.channel, staticChannelTypes);
+  for (const widget of hub?.widgets ?? []) {
+    if (widget.type === 'whiteboard') for (const role of widget.roles ?? []) roleRef(role);
+  }
+  for (const item of [...(config.onboarding?.guide?.tasks ?? []), ...(config.onboarding?.guide?.resources ?? [])]) {
+    declaredChannel(item.channel, staticChannelTypes);
+  }
   for (const item of config['welcome-screen']?.channels ?? []) {
     declaredChannel(item.channel, webhookChannelTypes);
     emojiRef(item.emoji);

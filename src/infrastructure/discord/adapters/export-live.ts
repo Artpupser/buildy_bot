@@ -14,10 +14,11 @@ import { fetchOnboarding, fetchWelcome } from '../../../modules/resources/onboar
 import { fetchWidget } from '../../../modules/resources/widgets/widget.resource.js';
 import { ownedWebhook } from '../../../modules/resources/webhooks/post.resource.js';
 import type { Ledger } from '../../../modules/state/state.service.js';
-import { slowmodeChannelTypes, supportsChannelType, webhookChannelTypes } from '../../../modules/resources/channels/channel-types.js';
+import { supportsChannelType, webhookChannelTypes } from '../../../modules/resources/channels/channel-types.js';
 import { permissionsFromMasks } from '../../../modules/resources/permissions/permission-masks.js';
 import { fetchGuild, fetchStructure } from '../../../modules/snapshots/snapshot.repository.js';
 import { orderedGuildRoles } from '../../../modules/resources/roles/role.resource.js';
+import { exportChannelOptions } from '../../../modules/resources/channels/channel-options.js';
 import { supportedKind } from '../../../modules/resources/channels/channel.resource.js';
 
 const cdn = 'https://cdn.discordapp.com';
@@ -43,8 +44,15 @@ export async function exportLive(guild: Guild, ledger: Ledger, media: boolean): 
   const webhooks: NonNullable<Config['webhooks']> = {};
   const roleKeys = new Map<string, string>([[guild.id, '@everyone']]);
   const channelKeys = new Map<string, string>();
-  const emojiKeys = new Map<string, string>();
   const liveEmojis = new Map(emojis.filter((emoji) => !emoji.managed).map((emoji) => [emoji.id, emoji]));
+  const emojiKeys = new Map([...liveEmojis.keys()].map((id) => [id, ledger.key('emojis', id) ?? `emoji-${id}`]));
+  const emojiRef = (id?: string | null, name?: string | null) => {
+    if (id) {
+      const key = emojiKeys.get(id);
+      return key ? `@emoji:${key}` : undefined;
+    }
+    return name ?? undefined;
+  };
   const roleColor = (value: number) => '#' + value.toString(16).padStart(6, '0');
   for (const [index, role] of orderedGuildRoles(snapshot.roles, guild.id).entries()) {
     if (role.id === guild.id || role.managed) continue;
@@ -96,9 +104,7 @@ export async function exportLive(guild: Guild, ledger: Ledger, media: boolean): 
     channels[key] = {
       id: item.id, name: item.name, type, position: item.position, parent: item.parent_id ? channelKeys.get(item.parent_id) : undefined,
       topic: supportsChannelType(webhookChannelTypes, type) ? renderedTopic === liveTopic ? savedTopic : liveTopic : undefined,
-      nsfw: item.nsfw,
-      slowmode: supportsChannelType(slowmodeChannelTypes, type) ? item.rate_limit_per_user : undefined,
-      bitrate: item.bitrate, 'user-limit': item.user_limit, tag: previous?.tag,
+      ...exportChannelOptions(item, type, emojiRef), tag: previous?.tag,
       'on-change': previous?.['on-change'], overwrites, static: staticPosts,
     };
   }
@@ -153,23 +159,15 @@ export async function exportLive(guild: Guild, ledger: Ledger, media: boolean): 
   }
 
   const emojiConfig: NonNullable<Config['emojis']> = {};
-  for (const emoji of emojis) {
-    if (emoji.managed) continue;
-    const key = ledger.key('emojis', emoji.id) ?? `emoji-${emoji.id}`;
-    emojiKeys.set(emoji.id, key);
+  for (const [id, key] of emojiKeys) {
+    const emoji = liveEmojis.get(id);
+    if (!emoji) continue;
     const animated = emoji.animated ? '?animated=true' : '';
     emojiConfig[key] = {
       name: emoji.name, 'preview-id': emoji.id, roles: exportRoles(emoji.roles ?? []),
       image: await asset(`/emojis/${emoji.id}.webp${animated}`, 'image/webp'),
     };
   }
-  const emojiRef = (id?: string | null, name?: string | null) => {
-    if (id) {
-      const key = emojiKeys.get(id);
-      return key ? `@emoji:${key}` : undefined;
-    }
-    return name ?? undefined;
-  };
   const stickerConfig: NonNullable<Config['stickers']> = {};
   for (const sticker of stickers) {
     const key = ledger.key('stickers', sticker.id) ?? `sticker-${sticker.id}`;
@@ -221,6 +219,28 @@ export async function exportLive(guild: Guild, ledger: Ledger, media: boolean): 
     roles, channels, webhooks, 'system-channels': library ? { 'static-media': library } : undefined, 'static-media': staticMedia, automod, emojis: emojiConfig, stickers: stickerConfig, soundboard: soundConfig,
     widget: { enabled: widget.enabled, channel: widget.channel_id ? channelKeys.get(widget.channel_id) ?? null : null },
   };
+  const draftChannel = (ref?: string) => {
+    if (!saved || !ref) return;
+    const key = resolveChannel(ref, saved);
+    return channels[key] ? key : undefined;
+  };
+  const hub = saved?.['server-hub'];
+  if (hub) config['server-hub'] = {
+    ...hub, banner: media ? hub.banner : undefined, channel: draftChannel(hub.channel),
+    widgets: hub.widgets?.map((widget) => {
+      if (widget.type === 'text-image' && !media) return { ...widget, image: undefined };
+      if (widget.type === 'whiteboard') return { ...widget, roles: widget.roles?.filter((key) => Object.hasOwn(roles, key)) };
+      return widget;
+    }),
+  };
+  const guide = saved?.onboarding?.guide;
+  if (guide) {
+    const remap = <T extends { channel: string }>(entries?: T[]) => entries?.flatMap((entry) => {
+      const channel = draftChannel(entry.channel);
+      return channel ? [{ ...entry, channel }] : [];
+    });
+    config.onboarding = { guide: { ...guide, tasks: remap(guide.tasks), resources: remap(guide.resources) } };
+  }
   const incident = live.incidents_data;
   if (incident) {
     const now = Date.now();
@@ -232,7 +252,7 @@ export async function exportLive(guild: Guild, ledger: Ledger, media: boolean): 
   if (live.features.includes(GuildFeature.Community)) {
     const onboarding = await fetchOnboarding(guild);
     config.onboarding = {
-      enabled: onboarding.enabled, mode: onboarding.mode ?? 0, 'default-channels': exportChannels(onboarding.default_channel_ids),
+      ...config.onboarding, enabled: onboarding.enabled, mode: onboarding.mode ?? 0, 'default-channels': exportChannels(onboarding.default_channel_ids),
       prompts: onboarding.prompts.map((prompt) => ({
         title: prompt.title, type: prompt.type, 'single-select': prompt.single_select, required: prompt.required,
         'in-onboarding': prompt.in_onboarding, options: prompt.options.map((option) => ({

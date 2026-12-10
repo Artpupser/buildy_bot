@@ -17,4 +17,14 @@ export function supportsChannelType(types: readonly ChannelKind[], type: Channel
   return types.includes(type);
 }
 
-export const boostBitrateLimits = { 2: 256_000, 3: 384_000 } as const;
+export const boostBitrateLimits = [96_000, 128_000, 256_000, 384_000] as const;
+export const stageBitrateLimit = 64_000;
+export const voiceUserLimit = 99;
+export const stageUserLimit = 10_000;
+export const forumChannelTypes = ['forum', 'media'] as const;
+export const archiveDurations = [60, 1440, 4320, 10080] as const;
+export const threadSlowmodeChannelTypes = ['text', 'forum', 'media'] as const;
+export const channelTypeLabels = {
+  text: 'Текстовый', voice: 'Голосовой', category: 'Категория', announcement: 'Объявление',
+  stage: 'Трибуна', forum: 'Посты (форум)', media: 'Медиа',
+} satisfies Record<ChannelKind, string>;

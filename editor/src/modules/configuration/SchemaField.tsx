@@ -1,8 +1,7 @@
 import { Accordion, ActionIcon, Button, Checkbox, Group, MultiSelect, NumberInput, Paper, Select, SegmentedControl, Stack, Text, Textarea, TextInput } from '@mantine/core';
-import { IconPlus, IconTrash } from '@tabler/icons-react';
+import { IconChevronDown, IconChevronUp, IconPlus, IconRocket, IconTrash } from '@tabler/icons-react';
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { ImageOutputFormat } from '../../../../src/shared/constants/media-profiles';
 import type { Models, Schema } from '../../core/types';
 import { ColorField } from '../../shared/ColorField';
 import { DiscordPreview } from './DiscordPreview';
@@ -21,7 +20,7 @@ type Props = {
   write(path: Path, value: unknown): void;
   required?: boolean;
   label?: string;
-  mediaFormat?: ImageOutputFormat;
+  boost?: boolean;
 };
 
 const labelFor = (key: string) => labels[key] ?? key;
@@ -36,6 +35,7 @@ export function SchemaField(props: Props) {
   const nullable = variants.some(({ type }) => type === 'null');
   const choices = source.enum ?? (nonNull.length > 1 && nonNull.every((option) => option.const !== undefined)
     ? nonNull.map((option) => option.const) : schema.enum);
+  const fieldLabel = props.boost ? <Group gap={5} wrap="nowrap"><IconRocket size={15} aria-label="Буст-функция" />{label}</Group> : label;
   const description = props.schema.description ?? source.description;
   const set = (next: unknown) => write(path, next);
   const refs = referenceChoices(source['x-editor-ref'] ? source : schema, root);
@@ -50,8 +50,9 @@ export function SchemaField(props: Props) {
   const textInput = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
   const selection = useRef<[number, number]>([text.length, text.length]);
   const [key, setKey] = useState('');
-  const fields = Object.entries(schema.properties ?? {}).filter(([, field]) =>
-    !field['x-editor-visible-for'] || field['x-editor-visible-for'].includes(String(object.type)));
+  const fields = Object.entries(schema.properties ?? {}).filter(([key, field]) =>
+    !(nonNull.length > 1 && key === 'type' && field.const !== undefined) &&
+    (!field['x-editor-visible-for'] || field['x-editor-visible-for'].includes(String(object.type))));
   const item = schema.items && resolve(models, schema.items);
   const itemRefs = item && referenceChoices(item, root);
 
@@ -66,7 +67,7 @@ export function SchemaField(props: Props) {
 
   function child(key: string | number, model: Schema, childValue: unknown, childRequired = false) {
     return <SchemaField key={key} {...props} schema={model} path={[...path, key]} value={childValue}
-      label={undefined} required={childRequired} />;
+      label={undefined} boost={false} required={childRequired} />;
   }
 
   const withValues = (options: { value: string; label: string }[], values: string[]) =>
@@ -118,18 +119,33 @@ export function SchemaField(props: Props) {
     data={withValues(refs, text ? [text] : [])} value={text || null} onChange={(next) => set(next ?? undefined)} />;
   else if (schema['x-editor-color']) input = <ColorField label={label} value={text || undefined} onChange={set} />;
   else if (schema.type === 'boolean') input = <Checkbox label={label} checked={value === true} onChange={(e) => set(e.currentTarget.checked)} />;
-  else if (schema.type === 'number' || schema.type === 'integer') input = <NumberInput label={label}
+  else if (schema.type === 'number' || schema.type === 'integer') input = <NumberInput label={fieldLabel}
     value={typeof value === 'number' ? value : ''} min={schema.minimum} max={schema.maximum}
     onChange={(next) => set(next === '' ? undefined : Number(next))} />;
   else if (schema.type === 'array' && item) {
     if (item['x-editor-ref'] || item.enum?.every((entry) => typeof entry === 'string')) {
       const entries = (itemRefs?.length ? itemRefs : item.enum?.map((entry) => ({ value: String(entry), label: String(entry) }))) ?? [];
-      input = <MultiSelect label={label} searchable value={array.map(String)} data={withValues(entries, array.map(String))}
-        onChange={set} />;
+      const hidden = (entry: string) => source['x-editor-hidden-values']?.includes(entry);
+      const values = array.map(String);
+      input = <MultiSelect label={label} searchable value={values.filter((entry) => !hidden(entry))}
+        data={withValues(entries, values).filter(({ value }) => !hidden(value))}
+        onChange={(next) => set([...next, ...values.filter(hidden)])} />;
     } else input = <Stack gap="xs">
       <Text fw={600} size="sm">{label}</Text>
       {array.map((entry, index) => <Group key={String([...path, index])} align="start" wrap="nowrap">
         <Stack style={{ flex: 1 }}>{child(index, item, entry, true)}</Stack>
+        {source['x-editor-reorderable'] && <Group gap={2} wrap="nowrap">
+          {([-1, 1] as const).map((direction) => {
+            const target = index + direction;
+            const Icon = direction === -1 ? IconChevronUp : IconChevronDown;
+            return <ActionIcon key={direction} variant="subtle" aria-label={direction === -1 ? 'Выше' : 'Ниже'}
+              disabled={target < 0 || target >= array.length} onClick={() => {
+                const next = [...array];
+                [next[index], next[target]] = [next[target], next[index]];
+                set(next);
+              }}><Icon size={16} /></ActionIcon>;
+          })}
+        </Group>}
         <ActionIcon color="red" variant="subtle" aria-label="Удалить элемент" onClick={() => set(array.filter((_, n) => n !== index))}><IconTrash size={16} /></ActionIcon>
       </Group>)}
       <Button variant="light" size="xs" leftSection={<IconPlus size={14} />} onClick={() => set([...array, startValue(models, item)])}>Добавить элемент</Button>
@@ -149,7 +165,7 @@ export function SchemaField(props: Props) {
     {value === undefined ? <Button size="xs" variant="default" onClick={() => set(startValue(models, schema))}>Настроить</Button> :
       fields.map(([key, field]) => child(key, field, object[key], schema.required?.includes(key)))}
   </Stack>;
-  else if (urls) input = <MediaField label={label} path={path} value={text} onChange={set} format={props.mediaFormat} />;
+  else if (urls) input = <MediaField label={label} path={path} value={text} onChange={set} />;
   else input = textArea ? <Textarea label={label} ref={(node) => { textInput.current = node; }} onSelect={updateSelection} value={text} autosize minRows={2} maxRows={12}
       maxLength={schema.maxLength} onChange={(e) => set(e.currentTarget.value)} />
       : <TextInput label={label} ref={(node) => { textInput.current = node; }} onSelect={updateSelection} value={text} maxLength={schema.maxLength}

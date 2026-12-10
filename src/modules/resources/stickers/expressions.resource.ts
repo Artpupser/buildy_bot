@@ -1,3 +1,4 @@
+import { adaptDiscordImage } from '../../../infrastructure/filesystem/media-optimize.js';
 import { Routes } from 'discord.js';
 import type { APISoundboardSound, APISticker, Guild } from 'discord.js';
 import type { Config } from '../../configuration/schemas/config.schema.js';
@@ -29,7 +30,7 @@ export async function applyStickers(guild: Guild, stickers: NonNullable<Config['
         }
         await ledger.bind('stickers', key, existing.id);
       } else {
-        const { mime, bytes } = decodeDataUri(spec.file ?? assetRequired(spec.name, 'file'));
+        const { mime, bytes } = decodeDataUri(await adaptDiscordImage(spec.file ?? assetRequired(spec.name, 'file'), 'sticker'));
         const ext = mime === 'application/json' ? 'json' : mime.slice(6);
         const result = await guild.stickers.create({
           name: spec.name, tags: spec.tags, description: spec.description ?? undefined,

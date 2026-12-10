@@ -1,5 +1,5 @@
 import { Alert, Button, Group, Paper, Select, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core';
-import { IconPlus } from '@tabler/icons-react';
+import { IconExternalLink, IconPlus, IconRocket } from '@tabler/icons-react';
 import { useMemo, useRef, useState } from 'react';
 import { isMap, parseDocument } from 'yaml';
 import type { Models, Schema } from '../../core/types';
@@ -8,10 +8,11 @@ import { record, resolve, startValue } from './schema';
 import type { Path } from './schema';
 import { SchemaField } from './SchemaField';
 import { ResourceTree } from './ResourceTree';
-import { BoostEditor } from './BoostEditor';
 import { DiscordPreview } from './DiscordPreview';
 import { MediaField } from './MediaField';
 import { PostEditor, PostPreview } from './PostEditor';
+import { channelTypeLabels, webhookChannelTypes } from '../../../../src/modules/resources/channels/channel-types';
+import type { ChannelKind } from '../../../../src/modules/resources/channels/channel-types';
 
 type Props = {
   yaml: string;
@@ -21,14 +22,12 @@ type Props = {
   onError(message: string): void;
 };
 
-const featureFields: Record<string, string[]> = {
-  'boost-1': ['icon', 'splash', 'premium_progress_bar_enabled'],
-  discovery: ['discoverable', 'description', 'preferred_locale'],
-};
+const profileImages = ['icon', 'banner', 'splash', 'discovery_splash'];
 
 export function ResourceEditor({ yaml, section, models, onChange, onError }: Props) {
   const [selected, setSelected] = useState('');
   const [newKey, setNewKey] = useState('');
+  const [newChannelType, setNewChannelType] = useState<ChannelKind>('text');
   const [query, setQuery] = useState('');
   const [tenorUrl, setTenorUrl] = useState('');
   const [gifs, setGifs] = useState<{ page: string; gif: string; title: string }[]>([]);
@@ -55,9 +54,9 @@ export function ResourceEditor({ yaml, section, models, onChange, onError }: Pro
     } catch (issue) { onError(issue instanceof Error ? issue.message : 'Не удалось сохранить поле.'); }
   }
 
-  function field(model: Schema | undefined, path: Path, value: unknown, label?: string) {
+  function field(model: Schema | undefined, path: Path, value: unknown, label?: string, boost = false) {
     return model && root && <SchemaField key={JSON.stringify(path)} schema={model} path={path} root={root}
-      models={models} value={value} write={write} label={label} />;
+      models={models} value={value} write={write} label={label} boost={boost} />;
   }
 
   async function searchTenor(address?: string) {
@@ -140,13 +139,46 @@ export function ResourceEditor({ yaml, section, models, onChange, onError }: Pro
 
   if (section === 'content-posts') return <PostEditor root={root} models={models} write={write} onError={onError} />;
 
-  if (section === 'boost-2' || section === 'boost-3') {
-    return <BoostEditor root={root} models={models} write={write} level={section === 'boost-2' ? 2 : 3} />;
+  if (section === 'guild') {
+    const guild = record(root.guild);
+    const hub = record(root['server-hub']);
+    const guildFields = properties.guild?.properties ?? {};
+    const hubFields = properties['server-hub']?.properties ?? {};
+    return <Stack>
+      <Title order={3}>Изображения сервера</Title>
+      {profileImages.map((key) => field(guildFields[key], ['guild', key], guild[key]))}
+      {field(hubFields.banner, ['server-hub', 'banner'], hub.banner)}
+      <Title order={3}>Профиль и настройки</Title>
+      {Object.entries(guildFields).filter(([key]) => !profileImages.includes(key) && key !== 'discoverable')
+        .map(([key, model]) => field(model, ['guild', key], guild[key]))}
+    </Stack>;
   }
 
-  if (featureFields[section]) return <Stack>
-    {featureFields[section].map((key) => field(properties.guild?.properties?.[key], ['guild', key], record(root.guild)[key]))}
-  </Stack>;
+  if (section === 'discovery') {
+    const guild = record(root.guild);
+    const discoverable = guild.discoverable ?? (Array.isArray(guild.features) ? guild.features.includes('DISCOVERABLE') : undefined);
+    return <Stack>{field(properties.guild?.properties?.discoverable, ['guild', 'discoverable'], discoverable)}</Stack>;
+  }
+
+  if (section === 'onboarding' && properties.onboarding) {
+    const onboarding = record(root.onboarding);
+    return <Stack>
+      {Object.entries(properties.onboarding.properties ?? {}).map(([key, model]) => field(model, ['onboarding', key], onboarding[key]))}
+      <Button component="a" variant="subtle" w="fit-content" href="https://support.discord.com/hc/en-us/articles/13497665141655-Server-Guide-FAQ"
+        target="_blank" rel="noreferrer" rightSection={<IconExternalLink size={16} />}>Настройка Путеводителя в Discord</Button>
+    </Stack>;
+  }
+
+  if (section === 'server-hub' && properties[section]) {
+    const { banner: _, ...hubFields } = properties[section].properties ?? {};
+    const hub = record(root[section]);
+    return <Stack>
+      <Text size="sm" c="dimmed">{properties[section].description}</Text>
+      {Object.entries(hubFields).map(([key, model]) => field(model, [section, key], hub[key]))}
+      <Button component="a" variant="subtle" w="fit-content" href="https://support.discord.com/hc/en-us/articles/44666406599831-How-to-Set-Up-and-Use-Server-Hub"
+        target="_blank" rel="noreferrer" rightSection={<IconExternalLink size={16} />}>Настройка Центра сервера в Discord</Button>
+    </Stack>;
+  }
 
   if (section === 'static-media') return <Stack>
     <Paper withBorder p="sm">
@@ -170,7 +202,9 @@ export function ResourceEditor({ yaml, section, models, onChange, onError }: Pro
     function add() {
       if (!schema || !/^[a-zA-Z\d][a-zA-Z\d_-]{0,63}$/.test(newKey) ||
         ['constructor', 'prototype', '__proto__'].includes(newKey) || rows.some(([key]) => key === newKey)) return;
-      write([section, newKey], { ...record(startValue(models, schema)), name: newKey });
+      write([section, newKey], {
+        ...record(startValue(models, schema)), name: newKey, ...(section === 'channels' && { type: newChannelType }),
+      });
       setSelected(newKey);
       setNewKey('');
     }
@@ -197,6 +231,9 @@ export function ResourceEditor({ yaml, section, models, onChange, onError }: Pro
       <Group align="end">
         <TextInput label="Ключ нового объекта" value={newKey} onChange={(e) => setNewKey(e.currentTarget.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') add(); }} />
+        {section === 'channels' && <Select label="Тип нового канала" value={newChannelType}
+          data={Object.entries(channelTypeLabels).map(([value, label]) => ({ value, label }))}
+          onChange={(next) => { if (next) setNewChannelType(next as ChannelKind); }} />}
         <Button leftSection={<IconPlus size={16} />} onClick={add} disabled={!newKey}>Добавить</Button>
       </Group>
       {key && value && <div className="resource-workbench">
@@ -205,7 +242,20 @@ export function ResourceEditor({ yaml, section, models, onChange, onError }: Pro
           <Group><Button size="xs" color="red" variant="subtle" onClick={() => write([section, key], undefined)}>Убрать объект из конфига</Button></Group>
           {Object.entries(schema ? resolve(models, schema).properties ?? {} : {}).filter(([, model]) =>
             !model['x-editor-visible-for'] || model['x-editor-visible-for'].includes(String(value.type)))
-            .map(([name, model]) => field(model, [section, key, name], value[name], labels[name]))}
+            .map(([name, model]) => {
+              const type = String(value.type);
+              const maximum = model['x-editor-max-by-type']?.[type];
+              return field(maximum === undefined ? model : { ...model, maximum }, [section, key, name],
+                value[name], labels[name], model['x-editor-boost-for']?.includes(type));
+            })}
+          {section === 'channels' && webhookChannelTypes.some((type) => type === value.type) &&
+            <Group gap={6}><IconRocket size={15} aria-label="Буст-функция" />
+              <Text size="sm" c="dimmed">Лимит вложений повышается для всего сервера автоматически с бустами.</Text>
+            </Group>}
+          {section === 'channels' && (value.type === 'voice' || value.type === 'stage') &&
+            <Group gap={6}><IconRocket size={15} aria-label="Буст-функция" />
+              <Text size="sm" c="dimmed">{value.type === 'stage' ? 'Бусты автоматически повышают вместимость зрителей видео.' : 'Бусты автоматически повышают доступное качество Go Live.'}</Text>
+            </Group>}
         </Stack>
       </div>}
     </Stack>;

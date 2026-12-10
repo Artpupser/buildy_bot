@@ -1,5 +1,5 @@
 import { Button, FileButton, Group, Image, Stack, Text } from '@mantine/core';
-import { IconPhoto, IconUpload } from '@tabler/icons-react';
+import { IconDownload, IconPhoto, IconUpload } from '@tabler/icons-react';
 import { useEffect, useRef, useState } from 'react';
 import { supportsWebp } from '../../../../src/shared/constants/media-profiles';
 import type { ImageOutputFormat, MediaProfile } from '../../../../src/shared/constants/media-profiles';
@@ -10,7 +10,7 @@ import type { Path } from './schema';
 
 const profiles: Record<string, MediaProfile> = {
   roles: 'role-icon', 'virtual-roles': 'role-icon', emojis: 'emoji', soundboard: 'soundboard',
-  stickers: 'sticker', 'static-media': 'library',
+  stickers: 'sticker', 'static-media': 'library', 'server-hub': 'server-hub',
 };
 
 export function MediaField({ label, path, value, onChange, format }: {
@@ -53,6 +53,9 @@ export function MediaField({ label, path, value, onChange, format }: {
     <Text size="sm" fw={500}>{label}</Text>
     {image && <Image src={value} alt={label} fit="contain" maw={320} mah={175} />}
     <Group gap="xs">
+      {profile === 'server-hub' && image && <Button component="a" href={value}
+        download={`server-hub.${value.slice('data:image/'.length, value.indexOf(';'))}`}
+        size="xs" variant="subtle" leftSection={<IconDownload size={15} />}>Скачать изображение</Button>}
       <FileButton resetRef={uploadInput} onChange={(file) => upload(file)} accept={accept}>{(props) =>
         <Button {...props} disabled={loading} size="xs" variant="default" leftSection={<IconUpload size={15} />}>
           {format === 'gif' ? 'Загрузить GIF' : format === 'webp' ? 'Загрузить как WebP' : 'Загрузить файл'}

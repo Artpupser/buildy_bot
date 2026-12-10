@@ -8,6 +8,7 @@ import { expect, test, vi } from 'vitest';
 import { ApplyProgress } from '../src/core/types/apply-progress.js';
 import { Builder } from '../src/modules/builder/builder.service.js';
 import { renderDiscordMarkdown } from '../editor/src/modules/configuration/discord-markdown';
+import { channelOptions, exportChannelOptions } from '../src/modules/resources/channels/channel-options.js';
 import { createPostChannelLookup, rewritePostChannels } from '../src/modules/resources/channels/post-channel-references.js';
 import { publishStatic } from '../src/modules/resources/webhooks/post.resource.js';
 import { inspectCarlBot } from '../src/modules/resources/features/carl-bot.js';
@@ -499,6 +500,106 @@ test('plan reads and validates the same migration without editing Discord or sav
     expect(await readdir(directory)).toEqual([]);
   } finally {
     vi.unstubAllGlobals();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('community channel settings preserve forum tag IDs and round-trip through Discord fields', () => {
+  const config = materializeConfig(parseConfig(`version: 1
+channels:
+  posts:
+    type: forum
+    name: Форум
+    post-tags:
+      - {name: Анонсы}
+    require-post-tag: true
+    post-layout: 2
+    post-sort: 1
+    post-reaction: '🚀'
+    auto-archive: 1440
+    thread-slowmode: 15
+  stage:
+    type: stage
+    name: Трибуна
+    user-limit: 500
+    video-quality: 2
+  news:
+    type: announcement
+    name: Объявления
+    auto-archive: 60
+`));
+  const ledger = new Ledger({ version: 1, bindings: {}, posts: {}, replacements: {} }, async () => {});
+  const forum = {
+    id: channelId, name: 'Форум', type: 15, position: 0, flags: 4,
+    available_tags: [{ id: roleId, name: 'Анонсы', moderated: true, emoji_id: null, emoji_name: '📣' }],
+  };
+  const posts = config.channels?.posts;
+  if (!posts) throw new Error('Missing forum configuration');
+  const { changes } = channelOptions(posts, forum, ledger, 96_000);
+  expect(changes).toEqual({
+    flags: 20, default_forum_layout: 2, default_sort_order: 1, default_auto_archive_duration: 1440,
+    default_thread_rate_limit_per_user: 15, default_reaction_emoji: { emoji_id: null, emoji_name: '🚀' },
+  });
+  const updated = { ...forum, ...changes };
+  const exported = exportChannelOptions(updated, 'forum', (_id, name) => name ?? undefined);
+  expect(exported).toMatchObject({
+    ...Object.fromEntries(Object.entries(posts).filter(([key]) => !['post-tags', 'type', 'name'].includes(key))),
+    'post-tags': [{ id: roleId, name: 'Анонсы', moderated: true, emoji: '📣' }],
+  });
+  expect(channelOptions({ ...posts, ...exported }, updated, ledger, 96_000).changes).toEqual({});
+  expect(() => materializeConfig(parseConfig('version: 1\nchannels:\n  text: {type: text, name: Chat, post-layout: 2}')))
+    .toThrow('post-layout');
+});
+
+test('apply continues after an unavailable bitrate and reports Hub and Guide handoffs', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'builder-hub-'));
+  const guildRow = { id: guildId, features: [GuildFeature.Community], premium_tier: 0 };
+  const channels = [{ id: channelId, name: 'Voice', type: 2, position: 0, bitrate: 64_000 }];
+  const writes: [string, unknown][] = [];
+  const guild = { id: guildId, client: { rest: {
+    get: async (route: string) => {
+      if (route === Routes.guild(guildId)) return guildRow;
+      if (route === Routes.guildRoles(guildId)) return [];
+      if (route === Routes.guildChannels(guildId)) return channels;
+      if (route === Routes.guildOnboarding(guildId)) return { enabled: false, mode: 1, default_channel_ids: [], prompts: [] };
+      throw Error(route);
+    },
+    patch: async (route: string, { body }: { body: Record<string, unknown> }) => {
+      writes.push([route, JSON.parse(JSON.stringify(body))]);
+      return { ...channels[0], ...body };
+    },
+    put: async (route: string, { body }: { body: Record<string, unknown> }) => {
+      writes.push([route, JSON.parse(JSON.stringify(body))]);
+    },
+  } } } as unknown as Guild;
+  try {
+    const builder = new Builder(directory);
+    const config = builder.validate(`version: 1
+channels:
+  voice: {id: '${channelId}', name: Voice, type: voice, bitrate: 384000, user-limit: 25}
+onboarding:
+  enabled: true
+  guide:
+    welcome: Добро пожаловать
+server-hub:
+  enabled: true
+  widgets:
+    - {type: leaderboard, notifications: true}
+    - {type: text-image, text: Привет}
+`, new Map());
+    const progress = new ApplyProgress();
+    await builder.apply(guild, config, false, progress);
+    expect(writes).toEqual([
+      [Routes.channel(channelId), { name: 'Voice', parent_id: null, user_limit: 25 }],
+      [Routes.guildOnboarding(guildId), { enabled: true }],
+    ]);
+    expect(progress.stages).toEqual(expect.arrayContaining([
+      expect.objectContaining({ label: 'Каналы, профиль и настройки сервера', status: 'skipped', detail: expect.stringContaining('битрейт') }),
+      expect.objectContaining({ label: 'Адаптация', status: 'done' }),
+      expect.objectContaining({ label: 'Путеводитель по серверу', status: 'manual' }),
+      expect.objectContaining({ label: 'Центр сервера', status: 'manual' }),
+    ]));
+  } finally {
     await rm(directory, { recursive: true, force: true });
   }
 });

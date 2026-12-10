@@ -1,6 +1,11 @@
 import { ActionIcon, Group, NavLink, Paper, Stack, Text } from '@mantine/core';
-import { IconCategory, IconChevronDown, IconChevronUp, IconGripVertical, IconHash, IconUsers, IconVolume } from '@tabler/icons-react';
+import { IconCategory, IconChevronDown, IconChevronUp, IconGripVertical, IconHash, IconMessages, IconMicrophone, IconPhoto, IconSpeakerphone, IconUsers, IconVolume } from '@tabler/icons-react';
 import { record } from './schema';
+
+const channelIcons = {
+  category: IconCategory, voice: IconVolume, stage: IconMicrophone,
+  announcement: IconSpeakerphone, forum: IconMessages, media: IconPhoto,
+};
 
 export type ResourceRow = [string, unknown];
 
@@ -22,7 +27,7 @@ export function ResourceTree({ rows, roles = false, selected, select, reorder }:
     const previous = siblings[index - 1]?.[0];
     const next = siblings[index + 1]?.[0];
     const kind = record(value).type;
-    const Icon = roles ? IconUsers : kind === 'category' ? IconCategory : kind === 'voice' || kind === 'stage' ? IconVolume : IconHash;
+    const Icon = roles ? IconUsers : channelIcons[kind as keyof typeof channelIcons] ?? IconHash;
     return <Group key={key} gap={4} wrap="nowrap"
       onDragOver={reorder ? (event) => event.preventDefault() : undefined}
       onDrop={reorder ? (event) => {

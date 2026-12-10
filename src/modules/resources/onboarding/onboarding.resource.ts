@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { Routes, SnowflakeUtil } from 'discord.js';
 import type { APIGuildOnboarding, APIGuildWelcomeScreen, Guild } from 'discord.js';
 import type { Config } from '../../configuration/schemas/config.schema.js';
@@ -14,9 +15,11 @@ export function fetchOnboarding(guild: Guild) {
 
 export async function applyOnboarding(guild: Guild, desired: NonNullable<Config['onboarding']>,
   channel: (ref: string) => string, role: (ref: string) => string, ledger: Ledger) {
+  if (desired.enabled === undefined && desired.mode === undefined &&
+      desired.prompts === undefined && desired['default-channels'] === undefined) return;
   const current = await fetchOnboarding(guild);
   const usedPrompts = new Set<string>();
-  const prompts = desired.prompts.map((prompt) => {
+  const prompts = desired.prompts?.map((prompt) => {
     const existing = current.prompts.find((entry) => entry.title === prompt.title && !usedPrompts.has(entry.id));
     if (existing) usedPrompts.add(existing.id);
     const usedOptions = new Set<string>();
@@ -35,8 +38,16 @@ export async function applyOnboarding(guild: Guild, desired: NonNullable<Config[
       }),
     };
   });
+  const defaults = desired['default-channels']?.map(channel);
+  const body = {
+    prompts,
+    enabled: desired.enabled === current.enabled ? undefined : desired.enabled,
+    mode: desired.mode === current.mode ? undefined : desired.mode,
+    default_channel_ids: isDeepStrictEqual(defaults, current.default_channel_ids) ? undefined : defaults,
+  };
+  if (Object.values(body).every((value) => value === undefined)) return;
   await guild.client.rest.put(Routes.guildOnboarding(guild.id), {
-    body: { prompts, enabled: desired.enabled, mode: desired.mode, default_channel_ids: desired['default-channels'].map(channel) },
+    body,
     reason: auditReason,
   });
 }

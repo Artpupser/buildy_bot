@@ -3,8 +3,9 @@ import { discordIdPattern } from '../../../shared/constants/discord-id.js';
 import { Locale } from 'discord.js';
 import { z } from 'zod';
 import {
-  boostBitrateLimits, channelKinds, channelTopicLimits, childChannelTypes, maxChannelTopicLength, slowmodeChannelTypes, staticChannelTypes,
-  voiceChannelTypes, webhookChannelTypes,
+  archiveDurations, boostBitrateLimits, channelKinds, channelTopicLimits, channelTypeLabels, childChannelTypes, forumChannelTypes,
+  maxChannelTopicLength, slowmodeChannelTypes, stageBitrateLimit, stageUserLimit, staticChannelTypes, threadSlowmodeChannelTypes,
+  voiceChannelTypes, voiceUserLimit, webhookChannelTypes,
 } from '../../resources/channels/channel-types.js';
 import { tenorGifUrl } from '../../../shared/utils/media-sources.js';
 import { permissionsSchema } from '../../resources/permissions/permission-masks.js';
@@ -45,6 +46,32 @@ const systemFlags = [
   [16, 'Покупки подписок на роли'], [32, 'Ответы на уведомления о покупках'],
 ] as const;
 const tenorGif = z.string().max(512).refine((value) => Boolean(tenorGifUrl(value)), 'Укажите прямую HTTPS-ссылку на GIF из CDN Tenor.');
+const emojiReference = z.string().max(100).meta({ 'x-editor-ref': 'emojis' });
+const hubImage = z.string().regex(/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/);
+const serverHubWidgetTypes = {
+  leaderboard: 'Игровой рейтинг', games: 'Популярные игры', 'text-image': 'Текст и изображение', whiteboard: 'Доска',
+} as const;
+const serverHub = z.strictObject({
+  enabled: z.boolean().optional().describe('Показывать вкладку Центра сервера после публикации.'),
+  banner: hubImage.optional().describe('Отдельное изображение для верхней части Центра сервера: PNG, JPEG или WebP. Без него Центр использует баннер профиля.').meta({ title: 'Баннер Центра сервера' }),
+  widgets: z.array(z.discriminatedUnion('type', [
+    z.strictObject({
+      type: z.literal('leaderboard').describe('Игровой рейтинг по активности участников.'),
+      notifications: z.boolean().optional().describe('Отправлять обновления игрового рейтинга в канал системных сообщений Центра.'),
+    }).meta({ title: serverHubWidgetTypes.leaderboard }),
+    z.strictObject({ type: z.literal('games').describe('Список популярных игр участников за неделю.') }).meta({ title: serverHubWidgetTypes.games }),
+    z.strictObject({
+      type: z.literal('text-image').describe('Пользовательский блок с текстом и изображением.'),
+      text: z.string().min(1).describe('Текст блока, видимый участникам.'),
+      image: hubImage.optional().describe('Статическое изображение рядом с текстом блока.'),
+    }).meta({ title: serverHubWidgetTypes['text-image'] }),
+    z.strictObject({
+      type: z.literal('whiteboard').describe('Общая интерактивная доска.'),
+      roles: z.array(roleRefSchema).optional().describe('Роли с правом пользоваться доской. Пустой список оставляет доступ всем.'),
+    }).meta({ title: serverHubWidgetTypes.whiteboard }),
+  ])).optional().describe('Виджеты в порядке отображения. Добавьте или перетащите их в этом порядке в клиенте Discord.').meta({ 'x-editor-reorderable': true }),
+  channel: channelRef.optional().describe('Канал для системных сообщений Центра сервера.').meta({ 'x-editor-channel-types': staticChannelTypes }),
+}).optional().describe('Черновик экспериментального Центра сервера. Его виджеты и отдельный баннер настраиваются администратором в клиенте Discord.');
 const staticMedia = z.strictObject({
   name: name.describe('Название вложения в медиатеке и предпросмотре.'),
   source: z.union([
@@ -68,10 +95,10 @@ const staticPost = z.strictObject({
     'x-editor-labels': { below: 'Под текстом', above: 'Перед текстом', thumbnail: 'Над текстом (совместимость)' },
   }),
 });
-const channel = z.strictObject({
+export const channelConfigSchema = z.strictObject({
   id: resourceId,
   name: name.describe('Имя канала или категории в Discord. При первой загрузке помогает найти существующий объект.'),
-  type: z.enum(channelKinds).describe('Тип канала. announcement, stage, forum и media могут требовать возможности сообщества и доступность функции на сервере.'),
+  type: z.enum(channelKinds).describe('Тип канала. announcement, stage, forum и media могут требовать возможности сообщества и доступность функции на сервере.').meta({ 'x-editor-labels': channelTypeLabels }),
   parent: key.optional().describe('Ключ родительской категории из channels. Пропуск размещает канал вне категории. Для самих категорий поле недоступно.').meta({ 'x-editor-ref': 'categories', 'x-editor-visible-for': childChannelTypes }),
   position: z.number().int().min(0).max(500).optional().describe('Позиция в списке каналов Discord.'),
   topic: z.string().max(maxChannelTopicLength).nullable().optional().describe('Тема канала. Поддерживаются Unicode, коды эмодзи Discord и ссылки {{emoji:ключ}} из emojis. Для text и announcement до 1024 символов, для forum и media до 4096. null очищает тему.').meta({
@@ -79,8 +106,34 @@ const channel = z.strictObject({
   }),
   nsfw: z.boolean().optional().describe('Отмечать канал как предназначенный для совершеннолетних.'),
   slowmode: z.number().int().min(0).max(21600).optional().describe('Задержка между сообщениями в секундах. 0 отключает медленный режим. Поле доступно для text, voice, stage, forum и media.').meta({ 'x-editor-visible-for': slowmodeChannelTypes }),
-  bitrate: z.number().int().min(8000).max(boostBitrateLimits[3]).optional().describe('Битрейт voice или stage в битах за секунду. Discord ограничивает максимальное значение по возможностям сервера.').meta({ 'x-editor-visible-for': voiceChannelTypes }),
-  'user-limit': z.number().int().min(0).max(99).optional().describe('Максимум участников в voice или stage. 0 снимает ограничение.').meta({ 'x-editor-visible-for': voiceChannelTypes }),
+  bitrate: z.number().int().min(8000).max(boostBitrateLimits[3]).optional().describe('Битрейт в битах за секунду. Для голосовых каналов максимум зависит от бустов: 96 / 128 / 256 / 384 кбит/с. Для трибуны максимум 64 кбит/с. Builder пропускает недоступное значение.').meta({
+    'x-editor-visible-for': voiceChannelTypes, 'x-editor-boost-for': ['voice'], 'x-editor-max-by-type': { stage: stageBitrateLimit },
+  }),
+  'user-limit': z.number().int().min(0).max(stageUserLimit).optional().describe('Лимит участников: до 99 в голосовом канале и до 10 000 на трибуне. 0 отключает лимит. Лимит зрителей видео на трибуне Discord определяет отдельно.').meta({
+    'x-editor-visible-for': voiceChannelTypes, 'x-editor-max-by-type': { voice: voiceUserLimit },
+  }),
+  'voice-region': z.string().min(1).max(64).nullable().optional().describe('ID голосового региона Discord. null автоматически выбирает регион.').meta({ 'x-editor-visible-for': voiceChannelTypes }),
+  'video-quality': z.literal([1, 2]).optional().describe('Качество камеры: авто или 720p. Параметры Go Live зависят от возможностей сервера и аккаунта.').meta({
+    'x-editor-visible-for': voiceChannelTypes, 'x-editor-labels': { 1: 'Авто', 2: '720p' },
+  }),
+  'auto-archive': z.literal(archiveDurations).optional().describe('Через сколько минут без активности клиент Discord архивирует новые ветки и посты.').meta({
+    'x-editor-visible-for': webhookChannelTypes, 'x-editor-labels': { 60: '1 час', 1440: '1 день', 4320: '3 дня', 10080: '7 дней' },
+  }),
+  'thread-slowmode': z.number().int().min(0).max(21600).optional().describe('Медленный режим в новых ветках и постах в секундах. 0 выключает задержку. Discord не меняет уже созданные ветки.').meta({ 'x-editor-visible-for': threadSlowmodeChannelTypes }),
+  'post-tags': z.array(z.strictObject({
+    id: discordId.optional().describe('Discord ID существующего тега. Сохраняет тег уже опубликованных постов при переименовании.'),
+    name: z.string().trim().min(1).max(20).describe('Подпись тега поста. Для существующего тега без ID Builder ищет совпадение по названию.'),
+    moderated: z.boolean().optional().describe('Тег могут добавлять и снимать только модераторы.'),
+    emoji: emojiReference.nullable().optional().describe('Значок тега: Unicode или @emoji:ключ. null убирает значок.'),
+  })).max(20).optional().describe('Список доступных тегов постов. Пустой список удаляет все теги канала.').meta({ 'x-editor-visible-for': forumChannelTypes }),
+  'require-post-tag': z.boolean().optional().describe('Требовать хотя бы один тег при создании поста.').meta({ 'x-editor-visible-for': forumChannelTypes }),
+  'post-reaction': emojiReference.nullable().optional().describe('Реакция по умолчанию для постов: Unicode или @emoji:ключ. null отключает её.').meta({ 'x-editor-visible-for': forumChannelTypes }),
+  'post-sort': z.literal([0, 1]).nullable().optional().describe('Сортировка постов по активности или дате создания. null снимает выбор.').meta({
+    'x-editor-visible-for': forumChannelTypes, 'x-editor-labels': { 0: 'По активности', 1: 'Сначала новые' },
+  }),
+  'post-layout': z.literal([0, 1, 2]).optional().describe('Отображение постов в клиенте Discord.').meta({
+    'x-editor-visible-for': ['forum'], 'x-editor-labels': { 0: 'По умолчанию', 1: 'Список', 2: 'Галерея' },
+  }),
   'on-change': z.enum(['recreate', 'reconfig']).optional().describe('reconfig обновляет канал на месте и сохраняет историю. recreate заменяет канал при изменении и удаляет старую историю только с recreate:true. При указанном Discord ID канал всегда обновляется на месте. Категории поддерживают reconfig.'),
   tag: z.enum(channelTags).optional().describe('Уникальный на сервере тег канала. По тегу можно сослаться на канал через строку вроде @rules.'),
   overwrites: z.record(z.union([key, z.literal('@everyone')]), policy).optional().describe('Права канала по ключам из roles или по ключу @everyone. При указании словаря он задаёт весь набор прав для объявленных ролей.'),
@@ -91,7 +144,7 @@ const guild = z.strictObject({
   name: z.string().trim().min(2).max(100).optional().describe('Название сервера, отображаемое в Discord.'),
   description: z.string().max(120).nullable().optional().describe('Описание профиля сервера. null очищает описание.'),
   icon: image.nullable().optional().describe('Значок профиля сервера. null удаляет изображение.'),
-  banner: image.nullable().optional().describe('Баннер сервера. Статическое изображение требует возможности BANNER, GIF — ANIMATED_BANNER. null удаляет баннер.'),
+  banner: image.nullable().optional().describe('Основной баннер сервера. Статический вариант требует BANNER, анимированный — ANIMATED_BANNER. null удаляет баннер.'),
   splash: image.nullable().optional().describe('Фон приглашения на сервер. Builder пропускает загрузку, если Discord не включил INVITE_SPLASH. null удаляет фон.'),
   discovery_splash: image.nullable().optional().describe('Фоновое изображение для Discovery. Поддержка зависит от возможностей сервера. null удаляет изображение.'),
   verification_level: z.number().int().min(0).max(4).optional().describe('Проверка участников. 0 — нет, 1 — подтверждённая почта, 2 — аккаунту больше 5 минут, 3 — на сервере больше 10 минут, 4 — подтверждённый телефон.'),
@@ -101,8 +154,8 @@ const guild = z.strictObject({
   system_channel_flags: z.number().int().min(0).max(63).optional().describe('Битовая маска подавления системных сообщений и кнопок. 1 — приветствия, 2 — бусты, 4 — подсказки, 8 — ответы на приветствия, 16 — покупки Server Shop, 32 — ответы на уведомления о покупках.').meta({ 'x-editor-flags': systemFlags }),
   premium_progress_bar_enabled: z.boolean().optional().describe('Показывать участникам индикатор прогресса бустов.'),
   preferred_locale: z.string().min(2).max(16).optional().describe('Язык сервера, например ru или en-US. Discord проверяет допустимые локали.').meta({ 'x-editor-locales': Object.values(Locale) }),
-  discoverable: z.boolean().optional().describe('Публиковать сервер в «Путешествиях». Discord проверяет требования к серверу и право «Администратор». Если Discord отклоняет включение с кодом 40006, Builder применяет остальные настройки и сообщает об этом. Переопределяет только DISCOVERABLE из features.'),
-  features: z.array(z.enum(['COMMUNITY', 'DISCOVERABLE', 'INVITES_DISABLED', 'RAID_ALERTS_DISABLED'])).optional().describe('Управляемые функции сервера. COMMUNITY включает сообщество, DISCOVERABLE публикует сервер в Discovery при соблюдении условий, INVITES_DISABLED приостанавливает приглашения, RAID_ALERTS_DISABLED выключает уведомления о рейдах. Указанный список заменяет набор этих флагов.'),
+  discoverable: z.boolean().optional().describe('Публиковать сервер в «Путешествиях» (Discovery), чтобы его могли найти в каталоге и на публичной странице Discord. Требует режима «Сообщество» и выполнения условий Discord. Переопределяет DISCOVERABLE из features.'),
+  features: z.array(z.enum(['COMMUNITY', 'DISCOVERABLE', 'INVITES_DISABLED', 'RAID_ALERTS_DISABLED'])).optional().describe('Управляемые функции сервера. COMMUNITY включает сообщество, DISCOVERABLE публикует сервер в Discovery при соблюдении условий, INVITES_DISABLED приостанавливает приглашения, RAID_ALERTS_DISABLED выключает уведомления о рейдах. Указанный список заменяет набор этих флагов.').meta({ 'x-editor-hidden-values': ['DISCOVERABLE'] }),
   afk_channel_id: channelRef.nullable().optional().describe('Ссылка на voice-канал для неактивных участников. null отключает AFK-канал.').meta({ 'x-editor-channel-types': afkChannelTypes }),
   system_channel_id: channelRef.nullable().optional().describe('Ссылка на text-канал для системных сообщений. null отключает канал.').meta({ 'x-editor-channel-types': systemChannelTypes }),
   rules_channel_id: channelRef.nullable().optional().describe('Ссылка на text-канал правил сообщества. null убирает привязку, если Discord допускает это для сервера.').meta({ 'x-editor-channel-types': systemChannelTypes }),
@@ -123,9 +176,9 @@ const onboardingOption = z.strictObject({
   emoji: z.string().max(100).nullable().optional().describe('Эмодзи варианта. Укажите Unicode или ссылку в формате @emoji:ключ. null убирает эмодзи.').meta({ 'x-editor-ref': 'emojis' }),
 });
 const onboarding = z.strictObject({
-  enabled: z.boolean().describe('Показывать онбординг новым участникам. Discord проверяет наличие доступных участникам каналов при включении.'),
-  mode: z.literal([0, 1]).describe('Правила проверки онбординга. 0 учитывает только каналы по умолчанию, 1 также учитывает каналы из вопросов.'),
-  'default-channels': z.array(channelRef).describe('Каналы, которые Discord автоматически добавит участнику. При включении Discord требует минимум 7 доступных каналов и возможность писать в 5 из них, с учётом mode.'),
+  enabled: z.boolean().optional().describe('Включить адаптацию новых участников. Discord проверяет доступность каналов перед включением.').meta({ title: 'Включить адаптацию' }),
+  mode: z.literal([0, 1]).optional().describe('В обычном режиме Discord учитывает только каналы по умолчанию, в расширенном — также каналы из вопросов.').meta({ 'x-editor-labels': { 0: 'Обычный', 1: 'Расширенный' } }),
+  'default-channels': z.array(channelRef).optional().describe('Каналы, которые Discord автоматически добавит участнику. При включении Discord требует минимум 7 доступных каналов и возможность писать в 5 из них, с учётом mode.'),
   prompts: z.array(z.strictObject({
     title: z.string().min(1).max(100).describe('Текст вопроса, который увидит участник.'),
     type: z.literal([0, 1]).describe('Вид вопроса. 0 — список вариантов, 1 — выпадающий список.'),
@@ -133,7 +186,21 @@ const onboarding = z.strictObject({
     required: z.boolean().describe('Требовать ответа, чтобы пройти онбординг.'),
     'in-onboarding': z.boolean().describe('Показывать вопрос при входе. При false вопрос доступен через Каналы и роли.'),
     options: z.array(onboardingOption).min(1).describe('Варианты ответа и связанные каналы или роли.'),
-  })).describe('Вопросы для новых участников и для раздела Каналы и роли.'),
+  })).optional().describe('Вопросы для новых участников и для раздела Каналы и роли.'),
+  guide: z.strictObject({
+    welcome: z.string().min(1).optional().describe('Приветствие в Путеводителе по серверу.'),
+    tasks: z.array(z.strictObject({
+      channel: channelRef.describe('Канал, в котором участник выполнит задание.').meta({ 'x-editor-channel-types': staticChannelTypes }),
+      title: z.string().min(1).describe('Что должен сделать участник.'),
+      action: z.enum(['visit', 'send-message']).describe('Условие завершения задания.').meta({ 'x-editor-labels': { visit: 'Посетить канал', 'send-message': 'Отправить сообщение' } }),
+    })).max(5).optional().describe('До пяти первых шагов для новых участников.'),
+    resources: z.array(z.strictObject({
+      channel: channelRef.describe('Канал с ресурсом. В настройках Discord выберите доступный для чтения канал.').meta({ 'x-editor-channel-types': staticChannelTypes }),
+      title: z.string().min(1).optional().describe('Заголовок страницы ресурса.'),
+      description: z.string().optional().describe('Описание страницы ресурса.'),
+    })).optional().describe('Страницы с правилами, инструкциями и другими материалами.'),
+  }).optional().describe('Черновик Путеводителя. Приветствие, задания и страницы ресурсов переносятся через настройки адаптации в клиенте Discord.'),
+
 });
 const welcome = z.strictObject({
   enabled: z.boolean().describe('Показывать экран приветствия при входе на сервер.'),
@@ -184,7 +251,7 @@ const sticker = z.strictObject({
   name: z.string().min(2).max(30).describe('Имя стикера в Discord.'),
   description: z.string().max(100).nullable().optional().describe('Описание стикера для доступности. null очищает описание.'),
   tags: z.string().min(1).max(200).describe('Слова или эмодзи, по которым Discord предлагает этот стикер.'),
-  file: z.string().regex(/^data:(?:image\/(?:png|gif)|application\/json);base64,[A-Za-z0-9+/]+={0,2}$/).optional().describe('Файл для создания стикера в data URI Base64. PNG, APNG, GIF или Lottie JSON до 512 КиБ. Lottie доступен только отдельным серверам. У существующего стикера файл не меняется.'),
+  file: z.string().regex(/^data:(?:image\/(?:png|gif|webp)|application\/json);base64,[A-Za-z0-9+/]+={0,2}$/).optional().describe('Файл для создания стикера в data URI Base64. PNG, APNG, GIF, WebP или Lottie JSON. Builder преобразует WebP перед загрузкой стикера в Discord. Лимит Discord — 512 КиБ. Lottie доступен только отдельным серверам. У существующего стикера файл не меняется.'),
 });
 const sound = z.strictObject({
   name: z.string().min(2).max(32).describe('Имя звука в звуковой панели Discord.'),
@@ -237,7 +304,7 @@ export const configSchema = z.strictObject({
   'virtual-roles': z.record(key, role).optional().describe('Шаблоны с теми же настройками, что и у серверных ролей. Discord не создаёт их как отдельные роли.'),
   everyone: role.omit({ name: true, position: true, color: true, icon: true, hoist: true, mentionable: true }).optional().describe('Настройка разрешений встроенной роли @everyone через перечисление прав или виртуальную роль.'),
   roles: z.record(key, role.extend({ id: resourceId })).optional().describe('Настраиваемые роли по стабильным ключам. Эти ключи используются в ссылках внутри YAML.'),
-  channels: z.record(key, channel).optional().describe('Каналы и категории по стабильным ключам. Сохраняйте ключ при переименовании ранее настроенного канала.'),
+  channels: z.record(key, channelConfigSchema).optional().describe('Каналы и категории по стабильным ключам. Сохраняйте ключ при переименовании ранее настроенного канала.'),
   origin: origin.optional().describe('Идентификаторы исходного сервера из живого экспорта. Builder использует их только при применении к тому же серверу.'),
   migrations: migrations.optional().describe('Привязки существующих объектов к ключам нового конфига перед применением. Discord ID относятся к целевому серверу.'),
   'carl-bot': carlBot.optional(),
@@ -252,6 +319,7 @@ export const configSchema = z.strictObject({
   })).optional().describe('Входящие вебхуки бота по стабильным ключам. Токены в конфиг не входят.'),
   'welcome-screen': welcome.optional().describe('Приветствие и список ссылок, показываемые при входе на сервер.'),
   onboarding: onboarding.optional().describe('Настройки адаптации, список каналов по умолчанию и вопросы для новых участников.'),
+  'server-hub': serverHub,
   widget: z.strictObject({
     enabled: z.boolean().describe('Включать публичный виджет сервера Discord.'),
     channel: channelRef.nullable().describe('Канал назначения приглашения из виджета. null оставляет виджет без выбранного канала.'),
@@ -266,4 +334,4 @@ export const configSchema = z.strictObject({
   soundboard: z.record(key, sound).optional().describe('Элементы звуковой панели по стабильным ключам.'),
 }).describe('Формат YAML для /builder apply. Обязательное поле — version. Пропущенные разделы сохраняют текущие настройки. Суммарный лимит конфигурации и Markdown-вложений — 8 МБ.');
 export type Config = z.infer<typeof configSchema>;
-export type ChannelConfig = z.infer<typeof channel>;
+export type ChannelConfig = z.infer<typeof channelConfigSchema>;

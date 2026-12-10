@@ -13,7 +13,7 @@ import { applyGuildEmojis } from '../resources/emojis/emoji.resource.js';
 import type { RenderInlineEmoji } from '../resources/emojis/inline-emoji.js';
 import { applyGuildImage, applyGuildSettings } from '../resources/settings/guild-settings.js';
 import { communitySettingsSteps } from '../resources/settings/community.js';
-import { enableDiscovery } from '../resources/features/discovery.js';
+import { applyDiscovery } from '../resources/features/discovery.js';
 import type { Ledger } from '../state/state.service.js';
 import { publishStatic } from '../resources/webhooks/post.resource.js';
 import { applyChannels, deleteGuildChannel } from '../resources/channels/channel.resource.js';
@@ -37,10 +37,10 @@ function renderChannelTopics(config: Config, renderEmoji: RenderInlineEmoji) {
 async function applyGuildLayout(guild: Guild, config: Config, ledger: Ledger, channels: ChannelRow[],
   current: APIGuild, topics: ReturnType<typeof renderChannelTopics>, recreate: boolean) {
   const enablingCommunity = config.guild?.features?.includes('COMMUNITY') && !current.features.includes(GuildFeature.Community);
-  await applyChannels(guild, config, ledger, channels, topics, recreate, current, enablingCommunity ? 'base' : undefined);
+  const skipped = await applyChannels(guild, config, ledger, channels, topics, recreate, current, enablingCommunity ? 'base' : undefined);
   const updated = await applyGuildSettings(guild, config, ledger, current);
-  if (enablingCommunity) await applyChannels(guild, config, ledger, channels, topics, recreate, updated, 'community');
-  return updated;
+  if (enablingCommunity) skipped.push(...await applyChannels(guild, config, ledger, channels, topics, recreate, updated, 'community'));
+  return { updated, skipped };
 }
 
 async function removeReplacedChannels(guild: Guild, ledger: Ledger, recreate: boolean) {
@@ -60,7 +60,6 @@ async function removeReplacedChannels(guild: Guild, ledger: Ledger, recreate: bo
 }
 
 export function createGuildReconciliation(guild: Guild, config: Config, ledger: Ledger, recreate: boolean, persist = false) {
-  const community = communitySettingsSteps(guild, config, ledger);
   const hasEntries = (entries?: object) => entries !== undefined && Object.keys(entries).length > 0;
   const roles = config.everyone || hasEntries(config.roles);
   const icons = configuredRoleIcons(config);
@@ -80,6 +79,7 @@ export function createGuildReconciliation(guild: Guild, config: Config, ledger: 
 
   let snapshot: Awaited<ReturnType<typeof readGuildSnapshot>>;
   let updated: APIGuild;
+  const community = communitySettingsSteps(guild, config, ledger, () => updated);
   let renderEmoji: RenderInlineEmoji;
   let removed = 0;
   const operations: Operation[] = [];
@@ -97,8 +97,11 @@ export function createGuildReconciliation(guild: Guild, config: Config, ledger: 
   if (icons.length) append('role-icons', 'Значки ролей', () => applyRoleIcons(guild, icons, ledger, snapshot.roles, snapshot.current.features));
   append('emojis', labels.emojis, async () => { renderEmoji = await applyGuildEmojis(guild, config, ledger); }, emojis);
   append('layout', labels.layout, async () => {
-    updated = layout ? await applyGuildLayout(guild, config, ledger, snapshot.channels, snapshot.current,
-      renderChannelTopics(config, renderEmoji), recreate) : snapshot.current;
+    updated = snapshot.current;
+    if (!layout) return;
+    const result = await applyGuildLayout(guild, config, ledger, snapshot.channels, snapshot.current, renderChannelTopics(config, renderEmoji), recreate);
+    updated = result.updated;
+    return result.skipped.length ? result.skipped.join(' ') : undefined;
   }, Boolean(layout));
   const { stickers, soundboard } = config;
   if (stickers && hasEntries(stickers)) append('stickers', 'Стикеры', () => applyStickers(guild, stickers, ledger));
@@ -108,8 +111,8 @@ export function createGuildReconciliation(guild: Guild, config: Config, ledger: 
   if (replacements) append('replacements', labels.replacements, async () => {
     removed = await removeReplacedChannels(guild, ledger, recreate);
   });
-  if (discovery) append('discovery', labels.discovery, async () => {
-    const result = await enableDiscovery(guild, config.guild, updated);
+  if (discovery !== undefined) append('discovery', labels.discovery, async () => {
+    const result = await applyDiscovery(guild, config.guild, updated);
     updated = result.current;
     return result.skipped;
   });
@@ -121,6 +124,12 @@ export function createGuildReconciliation(guild: Guild, config: Config, ledger: 
       updated = result.current;
       return result.skipped;
     });
+  }
+  if (config['server-hub'] && Object.keys(config['server-hub']).length) {
+    append('server-hub', 'Центр сервера', async () => ({
+      status: 'manual',
+      detail: 'Перенесите черновик в «Центр сервера → Редактировать» в настольном Discord, если сервер участвует в эксперименте.',
+    }));
   }
   if (config['carl-bot']) append('carl-bot', labels.carl, () => inspectCarlBot(guild, config, ledger));
   return { operations, result: () => ({ removed }) };

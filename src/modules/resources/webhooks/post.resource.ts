@@ -1,3 +1,4 @@
+import { adaptDiscordImage } from '../../../infrastructure/filesystem/media-optimize.js';
 import { createHash } from 'node:crypto';
 import { ComponentType, MessageFlags, RESTJSONErrorCodes, Routes, WebhookType } from 'discord.js';
 import type { APIMessageTopLevelComponent, Guild, Webhook } from 'discord.js';
@@ -95,9 +96,10 @@ async function configureWebhook(guild: Guild, ledger: Ledger, spec: NonNullable<
   const known = bound && ledger.data.webhookAvatars?.[bound.id];
   const avatarChanged = spec.avatar === null ? Boolean(bound?.avatar)
     : source !== undefined && (!bound?.avatar || known?.source !== source || known.discord !== bound.avatar);
-  const hook = !bound ? await guild.channels.createWebhook({ name: spec.name, channel: target, avatar: spec.avatar ?? undefined, reason: auditReason })
+  const avatar = !bound || avatarChanged ? await adaptDiscordImage(spec.avatar, 'guild') : undefined;
+  const hook = !bound ? await guild.channels.createWebhook({ name: spec.name, channel: target, avatar: avatar ?? undefined, reason: auditReason })
     : bound.name !== spec.name || avatarChanged
-      ? await bound.edit({ name: spec.name, avatar: avatarChanged ? spec.avatar : undefined, reason: auditReason }) : bound;
+      ? await bound.edit({ name: spec.name, avatar, reason: auditReason }) : bound;
   if (source && (!bound || avatarChanged)) {
     ledger.data.webhookAvatars ??= {};
     ledger.data.webhookAvatars[hook.id] = { source, discord: hook.avatar };

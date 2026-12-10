@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { supportsWebp } from '../../shared/constants/media-profiles.js';
 import type { ImageOutputFormat, MediaProfile } from '../../shared/constants/media-profiles.js';
-import { asDataUri } from '../../shared/utils/data-uri.js';
+import { asDataUri, decodeDataUri } from '../../shared/utils/data-uri.js';
 
 const run = promisify(execFile);
 const KiB = 1024;
@@ -68,7 +68,9 @@ export async function optimizeMedia(bytes: Buffer, profile: MediaProfile, output
   if ((profile === 'soundboard' && !audio) || (audio && profile !== 'soundboard' && profile !== 'library')) {
     throw new Error('Тип файла не подходит для выбранного поля.');
   }
-  if (profile === 'role-icon' && format.animated) throw new Error('Для значка роли выберите статическое изображение.');
+  if ((profile === 'role-icon' || profile === 'server-hub') && format.animated) {
+    throw new Error('Для этого поля выберите статическое изображение.');
+  }
   const limit = ['emoji', 'role-icon'].includes(profile) ? 256 * KiB : ['sticker', 'soundboard'].includes(profile) ? 512 * KiB : 6 * 1024 * KiB - KiB;
   const dir = await mkdtemp(join(tmpdir(), 'builder-media-'));
   try {
@@ -94,14 +96,14 @@ export async function optimizeMedia(bytes: Buffer, profile: MediaProfile, output
       const maximum = profile === 'soundboard' ? 5.2 : 5;
       if (!duration || duration > maximum) throw new Error(`Анимация или звук должны длиться не более ${maximum} с.`);
     }
-    const size = { 'role-icon': 64, emoji: 128, sticker: 320, guild: 1024, library: 1920, soundboard: 1920 }[profile];
+    const size = { 'role-icon': 64, emoji: 128, sticker: 320, guild: 1024, 'server-hub': 1920, library: 1920, soundboard: 1920 }[profile];
     const square = ['role-icon', 'emoji', 'sticker'].includes(profile);
     if (!audio && (!width || !height || width * height > 40_000_000)) throw new Error('Размер изображения слишком велик или неизвестен.');
     const withinDimensions = square ? width === size && height === size : Math.max(width, height) <= size;
     const matchesOutput = outputFormat !== undefined && format.mime === `image/${outputFormat}`;
     const compatibleAnimation = outputFormat ? matchesOutput : format.mime === 'image/gif'
       || (['sticker', 'library'].includes(profile) && format.demuxer === 'apng')
-      || (supportsWebp(profile) && format.mime === 'image/webp');
+      || (['library', 'emoji'].includes(profile) && format.mime === 'image/webp');
     if (format.animated && bytes.length <= limit && withinDimensions && compatibleAnimation) {
       return result(format.mime, bytes, bytes.length);
     }
@@ -129,7 +131,7 @@ export async function optimizeMedia(bytes: Buffer, profile: MediaProfile, output
       mime = 'image/gif';
       args = ['-an', '-filter_complex', `${filter},fps=15,split[a][b];[a]palettegen=reserve_transparent=1[p];[b][p]paletteuse`,
         '-loop', '0', '-f', 'gif'];
-    } else if (['sticker', 'guild', 'role-icon'].includes(profile)) {
+    } else if (outputFormat !== 'webp' && ['sticker', 'guild', 'role-icon'].includes(profile)) {
       mime = 'image/png';
       args = ['-vf', filter, '-frames:v', '1', '-c:v', 'png', '-f', 'image2', '-update', '1'];
     } else {
@@ -156,4 +158,9 @@ export async function optimizeMedia(bytes: Buffer, profile: MediaProfile, output
 
 function result(mime: string, bytes: Buffer, originalSize: number) {
   return { data: asDataUri(mime, bytes), mime, size: bytes.length, originalSize };
+}
+
+export async function adaptDiscordImage<T extends string | null | undefined>(value: T, profile: 'guild' | 'sticker' | 'role-icon'): Promise<T | string> {
+  if (!value?.startsWith('data:image/webp;')) return value;
+  return (await optimizeMedia(decodeDataUri(value).bytes, profile)).data;
 }

@@ -29,7 +29,11 @@ export type Schema = {
   pattern?: string;
   'x-editor-ref'?: string;
   'x-editor-channel-types'?: string[];
-  'x-editor-visible-for'?: string[];
+  'x-editor-visible-for'?: readonly string[];
+  'x-editor-boost-for'?: readonly string[];
+  'x-editor-max-by-type'?: Record<string, number>;
+  'x-editor-reorderable'?: boolean;
+  'x-editor-hidden-values'?: readonly string[];
   'x-editor-labels'?: Record<string, string>;
 };
 

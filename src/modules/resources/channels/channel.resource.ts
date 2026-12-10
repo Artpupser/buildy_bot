@@ -1,10 +1,11 @@
 import { isDeepStrictEqual } from 'node:util';
-import { PermissionFlagsBits, RESTJSONErrorCodes, Routes } from 'discord.js';
-import type { Guild } from 'discord.js';
+import { ChannelFlags, PermissionFlagsBits, RESTJSONErrorCodes, Routes } from 'discord.js';
+import type { APIGuild, Guild } from 'discord.js';
 import { guildChannelFields } from '../../configuration/schemas/config.schema.js';
 import { resolveChannel } from '../../configuration/config.normalizer.js';
 import type { ChannelConfig, Config } from '../../configuration/schemas/config.schema.js';
 import { channelKinds, channelTypes, supportsChannelType, webhookChannelTypes } from './channel-types.js';
+import { availableBitrate, channelOptions } from './channel-options.js';
 import type { ChannelKind } from './channel-types.js';
 import { createRoleResolver } from '../roles/role-resolver.js';
 import { permissionMasks } from '../permissions/permission-masks.js';
@@ -65,7 +66,7 @@ function channelOverwrites(guildId: string, resolver: ReturnType<typeof createRo
 
 export async function applyChannels(guild: Guild, config: Config, ledger: Ledger, channels: ChannelRow[],
   topics: ReadonlyMap<string, string | null>,
-  allowRecreate: boolean, currentGuildChannels: Partial<Record<typeof guildChannelFields[number], string | null>>,
+  allowRecreate: boolean, currentGuild: APIGuild,
   phase?: 'base' | 'community') {
   const rest = guild.client.rest;
   const route = Routes.guildChannels(guild.id);
@@ -74,10 +75,11 @@ export async function applyChannels(guild: Guild, config: Config, ledger: Ledger
   const entries = categoriesFirst(Object.entries(config.channels ?? {})
     .filter(([, entry]) => phase === undefined || community.includes(entry.type) === (phase === 'community')));
   const protectedFields = guildChannelFields.flatMap((field) => {
-    const id = currentGuildChannels[field];
+    const id = currentGuild[field];
     return id && config.guild?.[field] === undefined ? [id] : [];
   });
   const resolver = createRoleResolver(config['virtual-roles']);
+  const skipped: string[] = [];
   for (const [key, entry] of entries) {
     const parentId = entry.parent ? lookupId(ledger, 'channels', entry.parent) : null;
     const name = normalizedName(entry.name, entry.type);
@@ -93,18 +95,19 @@ export async function applyChannels(guild: Guild, config: Config, ledger: Ledger
     const base = current?.permission_overwrites ?? category?.permission_overwrites ?? [];
     const overwrites = channelOverwrites(guild.id, resolver, entry, ledger, base, managedRoles);
     const topic = topics.get(key);
+    const limit = availableBitrate(entry.type, currentGuild);
+    if (entry.bitrate !== undefined && entry.bitrate > limit && entry.bitrate !== current?.bitrate) {
+      skipped.push(`«${key}»: битрейт ${entry.bitrate / 1000} кбит/с недоступен (максимум ${limit / 1000} кбит/с).`);
+    }
+    const { options, changes } = channelOptions(entry, current, ledger, limit);
     const body = {
       name: entry.name, type, parent_id: entry.type === 'category' ? undefined : parentId,
-      topic, nsfw: entry.nsfw, rate_limit_per_user: entry.slowmode,
-      bitrate: entry.bitrate, user_limit: entry['user-limit'], permission_overwrites: overwrites,
+      topic, permission_overwrites: overwrites,
     };
     const changed = current && (
       normalizedName(current.name, entry.type) !== name || current.type !== type || (current.parent_id ?? null) !== parentId
       || (topic !== undefined && (current.topic ?? null) !== topic)
-      || (entry.nsfw !== undefined && (current.nsfw ?? false) !== entry.nsfw)
-      || (entry.slowmode !== undefined && (current.rate_limit_per_user ?? 0) !== entry.slowmode)
-      || (entry.bitrate !== undefined && current.bitrate !== entry.bitrate)
-      || (entry['user-limit'] !== undefined && (current.user_limit ?? 0) !== entry['user-limit'])
+      || Object.keys(changes).length > 0
       || (overwrites !== undefined && !isDeepStrictEqual(
         [...(current.permission_overwrites ?? [])].sort((a, b) => a.id.localeCompare(b.id)), overwrites,
       ))
@@ -114,14 +117,15 @@ export async function applyChannels(guild: Guild, config: Config, ledger: Ledger
       if (protectedFields.includes(current.id)) throw new Error(`На канал «${key}» ссылаются настройки сервера. Укажите эти ссылки в секции guild.`);
       if (current.type === 4) throw new Error(`Категорию «${key}» нельзя удалить пересозданием канала.`);
       const replacement = await withDiscordPermissions(`пересоздание канала ${key}`, channelPermissionHint,
-        () => rest.post(route, { body: { ...body, permission_overwrites: overwrites ?? current.permission_overwrites }, reason: auditReason })) as ChannelRow;
+        () => rest.post(route, { body: { ...body, ...options, available_tags: options.available_tags?.map(({ id: _id, ...tag }) => tag),
+          flags: entry['require-post-tag'] ? ChannelFlags.RequireTag : undefined, permission_overwrites: overwrites ?? current.permission_overwrites }, reason: auditReason })) as ChannelRow;
       await ledger.bind('channels', key, replacement.id, current.id);
       channels.push(replacement);
       continue;
     }
     if (!current) {
       const created = await withDiscordPermissions(`создание канала ${key}`, channelPermissionHint,
-        () => rest.post(route, { body, reason: auditReason })) as ChannelRow;
+        () => rest.post(route, { body: { ...body, ...options }, reason: auditReason })) as ChannelRow;
       await ledger.bind('channels', key, created.id);
       channels.push(created);
       continue;
@@ -134,7 +138,7 @@ export async function applyChannels(guild: Guild, config: Config, ledger: Ledger
       }
       const updated = await withDiscordPermissions(`изменение канала ${key}`, channelPermissionHint,
         () => rest.patch(Routes.channel(current.id), {
-          body: { ...body, type: changingType ? type : undefined }, reason: auditReason,
+          body: { ...body, ...changes, type: changingType ? type : undefined }, reason: auditReason,
         })) as ChannelRow;
       const index = channels.indexOf(current);
       if (index >= 0) channels[index] = updated;
@@ -148,6 +152,7 @@ export async function applyChannels(guild: Guild, config: Config, ledger: Ledger
   });
   if (positions.length) await withDiscordPermissions('перестановка каналов', channelPermissionHint,
     () => rest.patch(route, { body: positions, reason: auditReason }));
+  return skipped;
 }
 
 export function channelId(config: Config, ledger: Ledger, ref: string): string {

@@ -1,3 +1,4 @@
+import { adaptDiscordImage } from '../../../infrastructure/filesystem/media-optimize.js';
 import { createHash } from 'node:crypto';
 import { GuildFeature, RESTJSONErrorCodes, Routes } from 'discord.js';
 import type { APIGuildMember, APIRole, Guild } from 'discord.js';
@@ -140,13 +141,13 @@ export async function applyRoleIcons(guild: Guild, icons: ReturnType<typeof conf
   for (const { key, icon } of icons) {
     const role = roles.find(({ id }) => id === ledger.id('roles', key));
     if (!role) throw new Error(`Не найдена роль «${key}» для настройки значка.`);
-    const value = changedRoleIcon(icon, role.icon);
-    if (value === undefined) continue;
-    const missing = value === null ? undefined : missingDiscordFeature(features, GuildFeature.RoleIcons);
+    const missing = icon === null ? undefined : missingDiscordFeature(features, GuildFeature.RoleIcons);
     if (missing) {
       skipped.push(`«${key}»: ${missing}`);
       continue;
     }
+    const value = changedRoleIcon(await adaptDiscordImage(icon, 'role-icon'), role.icon);
+    if (value === undefined) continue;
     const attempt = await tryDiscordFeature(`настройка значка роли «${key}»`, rolePermissionHint,
       () => guild.client.rest.patch(Routes.guildRole(guild.id, role.id), { body: { icon: value }, reason: auditReason }));
     if (attempt.skipped) skipped.push(`«${key}»: ${attempt.skipped}`);

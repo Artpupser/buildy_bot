@@ -1,5 +1,5 @@
-import { Routes } from 'discord.js';
-import type { Guild } from 'discord.js';
+import { GuildFeature, Routes } from 'discord.js';
+import type { APIGuild, Guild } from 'discord.js';
 import type { Operation } from '../../../core/contracts/operation.interface.js';
 import type { Config } from '../../configuration/schemas/config.schema.js';
 import { tryDiscordFeature } from '../../../infrastructure/discord/adapters/discord-permissions.js';
@@ -9,9 +9,10 @@ import { lookupId } from '../../state/resource-bindings.js';
 import { applyAutoMod } from '../automod/automod.resource.js';
 import { applyOnboarding, applyWelcome } from '../onboarding/onboarding.resource.js';
 import { applyWidget } from '../widgets/widget.resource.js';
+import { missingDiscordFeature } from '../../../infrastructure/discord/capabilities.js';
 import { communityPermissionHint } from '../../../shared/constants/permission-hints.js';
 
-export function communitySettingsSteps(guild: Guild, config: Config, ledger: Ledger) {
+export function communitySettingsSteps(guild: Guild, config: Config, ledger: Ledger, currentGuild: () => APIGuild) {
   const rest = guild.client.rest;
   const channel = (ref: string) => channelId(config, ledger, ref);
   const role = (ref: string) => lookupId(ledger, 'roles', ref);
@@ -23,11 +24,21 @@ export function communitySettingsSteps(guild: Guild, config: Config, ledger: Led
     } });
   };
   const { widget, 'welcome-screen': welcome, onboarding, incidents, automod } = config;
-  if (widget) add('Виджет', () => applyWidget(guild, {
+  if (widget) add('Публичный виджет', () => applyWidget(guild, {
     enabled: widget.enabled, channel_id: widget.channel ? channel(widget.channel) : null,
   }));
   if (welcome) add('Экран приветствия', () => applyWelcome(guild, welcome, channel, ledger));
-  if (onboarding) add('Адаптация', () => applyOnboarding(guild, onboarding, channel, role, ledger));
+  if (onboarding && Object.entries(onboarding).some(([field]) => field !== 'guide')) {
+    add('Адаптация', async () => {
+      const unavailable = missingDiscordFeature(currentGuild().features, GuildFeature.Community);
+      if (unavailable) return unavailable;
+      await applyOnboarding(guild, onboarding, channel, role, ledger);
+    });
+  }
+  if (onboarding?.guide && Object.keys(onboarding.guide).length) steps.push({
+    label: 'Путеводитель по серверу',
+    run: async () => ({ status: 'manual', detail: 'Перенесите черновик в «Настройки сервера → Адаптация → Путеводитель» в Discord.' }),
+  });
   if (incidents && Object.keys(incidents).length) add('Пауза ЛС и приглашений', async () => {
     const now = Date.now();
     const entries = Object.entries(incidents);

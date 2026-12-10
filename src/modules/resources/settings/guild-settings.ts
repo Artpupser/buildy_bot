@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { adaptDiscordImage } from '../../../infrastructure/filesystem/media-optimize.js';
 import { GuildFeature, Routes } from 'discord.js';
 import type { APIGuild, Guild } from 'discord.js';
 import { guildChannelFields, guildImageFields, mutableFeatures } from '../../configuration/schemas/config.schema.js';
@@ -7,7 +8,7 @@ import { tryDiscordFeature, withDiscordPermissions } from '../../../infrastructu
 import type { Ledger } from '../../state/state.service.js';
 import { auditReason } from '../../../shared/constants/audit.js';
 import { channelId } from '../channels/channel.resource.js';
-import { discoveryPreference, guildImageFeature, guildImageLabels, missingDiscordFeature } from '../../../infrastructure/discord/capabilities.js';
+import { guildImageFeature, guildImageLabels, missingDiscordFeature } from '../../../infrastructure/discord/capabilities.js';
 
 const communitySetupFields = ['verification_level', 'default_message_notifications', 'explicit_content_filter',
   'rules_channel_id', 'public_updates_channel_id'] as const;
@@ -34,8 +35,7 @@ export async function applyGuildSettings(guild: Guild, config: Config, ledger: L
       if (feature !== GuildFeature.Discoverable) features.add(feature);
     }
   }
-  if (discoveryPreference({ features: desiredFeatures, discoverable }) === false ||
-      (desiredFeatures !== undefined && !features.has(GuildFeature.Community))) {
+  if (desiredFeatures !== undefined && !features.has(GuildFeature.Community)) {
     features.delete(GuildFeature.Discoverable);
   }
   if (!isDeepStrictEqual([...features].sort(), [...current.features].sort())) body.features = [...features];
@@ -52,9 +52,12 @@ export async function applyGuildSettings(guild: Guild, config: Config, ledger: L
 
 export async function applyGuildImage(guild: Guild, field: typeof guildImageFields[number], value: string | null, current: APIGuild) {
   if (value === current[field]) return { current };
-  const skipped = typeof value === 'string' ? missingDiscordFeature(current.features, guildImageFeature(field, value)) : undefined;
+  const unavailable = value === null ? undefined : missingDiscordFeature(current.features, guildImageFeature(field, value));
+  if (unavailable) return { current, skipped: unavailable };
+  const upload = await adaptDiscordImage(value, 'guild');
+  const skipped = typeof upload === 'string' ? missingDiscordFeature(current.features, guildImageFeature(field, upload)) : undefined;
   if (skipped) return { current, skipped };
   const attempt = await tryDiscordFeature(guildImageLabels[field], guildPermissionHint,
-    () => guild.client.rest.patch(Routes.guild(guild.id), { body: { [field]: value }, reason: auditReason }) as Promise<APIGuild>);
+    () => guild.client.rest.patch(Routes.guild(guild.id), { body: { [field]: upload }, reason: auditReason }) as Promise<APIGuild>);
   return { current: attempt.result ?? current, skipped: attempt.skipped };
 }

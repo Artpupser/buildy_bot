@@ -1,14 +1,15 @@
 import {
-  IconAlertTriangle, IconBolt, IconCompass, IconDoorEnter, IconEye, IconFileCode, IconFlame, IconGif,
+  IconAlertTriangle, IconCompass, IconDoorEnter, IconEye, IconFileCode, IconGif,
   IconLayoutDashboard, IconLayoutGrid, IconLayersIntersect, IconMessage2, IconMoodSmile, IconPhoto, IconRobot,
-  IconRocket, IconRoute, IconServer, IconServerCog, IconShieldCheck, IconSitemap, IconSticker, IconUsersGroup,
-  IconVolume2, IconWebhook, IconWorld,
+  IconRoute, IconServer, IconServerCog, IconShieldCheck, IconSitemap, IconSticker, IconUsersGroup,
+  IconVolume2, IconWebhook, IconWindow, IconWorld,
 } from '@tabler/icons-react';
 import type { Schema, Sections } from '../../core/types';
 
 const groups: Sections = [
   ['Сервер', [
-    ['guild', 'Профиль и настройки', IconServerCog], ['widget', 'Виджет', IconLayoutDashboard],
+    ['guild', 'Профиль и настройки', IconServerCog], ['server-hub', 'Центр сервера', IconLayoutDashboard],
+    ['widget', 'Публичный виджет', IconWindow],
     ['automod', 'Автомодерация', IconShieldCheck], ['incidents', 'Инциденты', IconAlertTriangle],
   ]],
   ['Каналы и роли', [
@@ -16,7 +17,7 @@ const groups: Sections = [
     ['everyone', 'Роль @everyone', IconWorld],
   ]],
   ['Сообщество', [
-    ['welcome-screen', 'Экран приветствия', IconDoorEnter], ['onboarding', 'Онбординг', IconRoute],
+    ['welcome-screen', 'Экран приветствия', IconDoorEnter], ['onboarding', 'Адаптация', IconRoute], ['discovery', 'Путешествия', IconCompass],
     ['webhooks', 'Вебхуки', IconWebhook],
   ]],
   ['Контент', [
@@ -28,11 +29,7 @@ const groups: Sections = [
     ['virtual-roles', 'Виртуальные роли', IconLayersIntersect], ['system-channels', 'Виртуальные системные каналы', IconServer],
   ]],
   ['Предпросмотр', [['server-preview', 'Полный предпросмотр', IconEye]]],
-  ['Буст-функции', [
-    ['boost-1', 'Уровень 1', IconBolt], ['boost-2', 'Уровень 2', IconFlame], ['boost-3', 'Уровень 3', IconRocket],
-  ]],
   ['Интеграция ботов', [['carl-bot', 'Carl-bot', IconRobot]]],
-  ['Улучшения', [['discovery', 'Путешествия', IconCompass]]],
   ['Файл', [['version', 'Версия формата', IconFileCode]]],
 ];
 
@@ -49,10 +46,16 @@ export const labels: Record<string, string> = {
   template: 'Виртуальная роль', permissions: 'Права', allow: 'Разрешить', deny: 'Запретить',
   hoist: 'Отдельная группа участников', mentionable: 'Можно упоминать', parent: 'Родительская категория',
   topic: 'Тема', nsfw: 'Канал 18+', slowmode: 'Медленный режим', bitrate: 'Битрейт',
+  moderated: 'Только модераторы',
+  'auto-archive': 'Архивирование веток', 'thread-slowmode': 'Медленный режим в новых ветках',
+  'voice-region': 'Голосовой регион', 'video-quality': 'Качество камеры', 'post-tags': 'Теги постов',
+  'require-post-tag': 'Требовать тег', 'post-reaction': 'Реакция по умолчанию', 'post-sort': 'Сортировка постов', 'post-layout': 'Вид постов',
+  widgets: 'Виджеты Центра сервера', notifications: 'Системные сообщения', guide: 'Путеводитель по серверу',
+  tasks: 'Первые шаги', resources: 'Страницы ресурсов', action: 'Действие',
   'user-limit': 'Лимит участников', 'on-change': 'При изменении', tag: 'Тег',
   overwrites: 'Права в канале', static: 'Статические посты', webhook: 'Вебхук',
   content: 'Содержимое', markdown: 'Имя файла Markdown', text: 'Текст',
-  icon: 'Значок', avatar: 'Аватар', banner: 'Баннер', splash: 'Фон приглашения', discovery_splash: 'Фон Discovery',
+  icon: 'Значок', avatar: 'Аватар', banner: 'Основной баннер', splash: 'Фон приглашения', discovery_splash: 'Фон «Путешествий»',
   verification_level: 'Уровень проверки', default_message_notifications: 'Уведомления по умолчанию',
   explicit_content_filter: 'Фильтр контента', afk_timeout: 'Тайм-аут AFK', system_channel_flags: 'Флаги системных сообщений',
   premium_progress_bar_enabled: 'Показывать прогресс бустов', preferred_locale: 'Язык',
