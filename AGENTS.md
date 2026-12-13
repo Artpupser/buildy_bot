@@ -17,7 +17,7 @@ Follow `.codex/skills/documentation-policy-skill/SKILL.md` for all development t
 - Preserve existing documentation as read-only
 
 ## Developing OR Backend
-Follow `.codex/skills/backend-skill/SKILL.md`
+Follow `.codex/skills/discord-bot-architecture-skill/SKILL.md`
 
 ## Editor
 Follow `.codex/skills/discord-builder-editor-architecture-skill/SKILL.md` for web editor changes.
